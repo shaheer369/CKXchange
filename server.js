@@ -14,8 +14,9 @@ const { MongoClient } = require('mongodb');
 const { getVapidConfig, hasVapidConfig, allowedPushEndpoint, sendPush } = require('./lib/web-push');
 const {
   id, now, toUsdtMicro, fromUsdtMicro, parseUsdtMicro, canDeleteWithDustBalance, toPaise, fromPaise, safeEqual, newCsrf,
-  validName, validEmail, validDepositAddress, validTransactionHash, duplicateKeyError
+  validName, validEmail, validDepositAddress, validTransactionHash, duplicateKeyError, parseInrPaise
 } = require('./lib/domain');
+const { generateTotpSecret, verifyTotp, encryptTotpSecret, decryptTotpSecret, makeOtpAuthUri } = require('./lib/admin-mfa');
 
 const app = express();
 app.disable('x-powered-by');
@@ -24,6 +25,8 @@ const APP_ORIGIN = String(process.env.APP_ORIGIN || '').trim().replace(/\/+$/, '
 const RATE_DEFAULT = Number(process.env.INR_PER_USDT || 106);
 const MIN_DEPOSIT_USDT = 10;
 const MAX_DEPOSIT_CREDIT_MICRO = 10_000_000_000_000;
+const ADMIN_MFA_SESSION_MS = 12 * 60 * 60 * 1000;
+const MAX_SAFE_MONEY_MICRO = Number.MAX_SAFE_INTEGER;
 const MIN_PAYOUT_INR = 1000;
 const MAX_PAYOUT_INR = 100_000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -41,6 +44,14 @@ function readEncryptionKey() {
   return Buffer.from(raw, 'hex');
 }
 const ENCRYPTION_KEY = readEncryptionKey();
+function readAdminMfaEncryptionKey() {
+  const raw = String(process.env.ADMIN_MFA_ENCRYPTION_KEY || '').trim();
+  if (!/^[a-f0-9]{64}$/i.test(raw) || raw.includes('replace-with')) {
+    throw new Error('Set ADMIN_MFA_ENCRYPTION_KEY in .env and Vercel to a separate 64-character hexadecimal key (generate with: openssl rand -hex 32).');
+  }
+  return Buffer.from(raw, 'hex');
+}
+const ADMIN_MFA_ENCRYPTION_KEY = readAdminMfaEncryptionKey();
 
 const appRoot = __dirname;
 if (!MONGODB_URI) throw new Error('MongoDB is now required. Set MONGODB_URI and MONGODB_DB in .env before starting CKXchange.');
@@ -92,7 +103,7 @@ app.use(async (req, res, next) => {
     await mongoReadyPromise;
     next();
   } catch (error) {
-    console.error('[mongodb-not-ready]', error?.message || error);
+    console.error('[mongodb-not-ready]', IS_PROD ? { name: error?.name, code: error?.code } : (error?.stack || error));
     res.status(503).json({ error: 'CKXchange is temporarily unavailable. Please try again shortly.' });
   }
 });
@@ -125,12 +136,16 @@ installSessionMiddleware(mongoClientPromise);
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); res.set('Pragma', 'no-cache'); next(); });
 // Persistent, atomic rate limits. In-memory express-rate-limit counters reset across
 // serverless instances, so these counters live in MongoDB instead.
-function mongoRateLimiter({ scope, windowMs, limit, message }) {
+function mongoRateLimiter({ scope, windowMs, limit, message, identity = null, identityOnly = false }) {
   return async function rateLimitRequest(req, res, next) {
     const bucket = Math.floor(Date.now() / windowMs);
     const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
     const ipFingerprint = crypto.createHash('sha256').update(clientIp).digest('hex').slice(0, 32);
-    const key = `${scope}:${bucket}:${ipFingerprint}`;
+    const accountIdentity = typeof identity === 'function' ? String(identity(req) || '').trim().toLowerCase().slice(0, 254) : '';
+    const identityFingerprint = accountIdentity ? crypto.createHash('sha256').update(accountIdentity).digest('hex').slice(0, 24) : '';
+    const key = identityOnly
+      ? `${scope}:${bucket}:${identityFingerprint || ipFingerprint}`
+      : `${scope}:${bucket}:${ipFingerprint}${identityFingerprint ? `:${identityFingerprint}` : ''}`;
     const collection = db.collection('rate_limits');
     const update = {
       $inc: { count: 1 },
@@ -165,7 +180,13 @@ function mongoRateLimiter({ scope, windowMs, limit, message }) {
 }
 const authLimiter = mongoRateLimiter({
   scope: 'auth', windowMs: 15 * 60 * 1000, limit: 20,
+  identity: req => req.body?.email || req.user?._id || '',
   message: 'Too many sign-in attempts. Please try again later.'
+});
+const adminMfaLimiter = mongoRateLimiter({
+  scope: 'admin-mfa', windowMs: 15 * 60 * 1000, limit: 6,
+  identity: req => req.user?._id || '', identityOnly: true,
+  message: 'Too many authenticator attempts. Try again in 15 minutes.'
 });
 const mutationLimiter = mongoRateLimiter({
   scope: 'mutations', windowMs: 60 * 1000, limit: 40,
@@ -194,9 +215,24 @@ async function requireAuth(req, res, next) {
     next();
   } catch (error) { next(error); }
 }
+function isAdminMfaVerified(req) {
+  const verifiedAt = Number(req.session?.adminMfaVerifiedAt || 0);
+  return req.session?.adminMfaUserId === req.user?._id
+    && Number.isFinite(verifiedAt)
+    && verifiedAt > 0
+    && verifiedAt <= Date.now()
+    && Date.now() - verifiedAt <= ADMIN_MFA_SESSION_MS;
+}
 function requireAdmin(req, res, next) {
   if (req.user?.role !== 'admin' || req.user?.status !== 'active') return apiError(res, 403, 'An active administrator account is required.');
+  if (!req.user.admin_totp_cipher || !isAdminMfaVerified(req)) {
+    return res.status(403).json({ code: 'ADMIN_MFA_REQUIRED', setupRequired: !req.user.admin_totp_cipher, error: 'Administrator authenticator verification is required.' });
+  }
   next();
+}
+function requireAdminMfaIfAdmin(req, res, next) {
+  if (req.user?.role !== 'admin') return next();
+  return requireAdmin(req, res, next);
 }
 app.use('/api', (req, res, next) => {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
@@ -209,8 +245,14 @@ app.use('/api', (req, res, next) => {
   if (fetchSite === 'cross-site') return apiError(res, 403, 'Cross-site requests are not allowed.');
   return requireCsrf(req, res, next);
 });
-// Every present and future admin API route requires a live, active admin user in MongoDB.
-app.use('/api/admin', requireAuth, requireAdmin);
+// Every admin endpoint requires a live administrator. Only the MFA challenge endpoints
+// are available before the second factor has been verified.
+const ADMIN_MFA_PATHS = new Set(['/security/mfa/enroll', '/security/mfa/confirm-enrollment', '/security/mfa/verify']);
+app.use('/api/admin', requireAuth, (req, res, next) => {
+  if (req.user?.role !== 'admin' || req.user?.status !== 'active') return apiError(res, 403, 'An active administrator account is required.');
+  if (ADMIN_MFA_PATHS.has(req.path)) return next();
+  return requireAdmin(req, res, next);
+});
 
 function userDto(user) {
   return { id: user._id || user.id, name: user.name, email: user.email, role: user.role, status: user.status,
@@ -509,19 +551,117 @@ app.post('/api/auth/login', authLimiter, async (req, res, next) => {
     if (!user || !validPassword || !['active', 'blocked'].includes(user.status)) return apiError(res, 401, 'Email or password is incorrect, or the account is unavailable.');
     await regenerateSession(req);
     req.session.userId = user._id; req.session.csrfToken = newCsrf();
+    if (user.role === 'admin') {
+      req.session.adminMfaUserId = user._id;
+      req.session.adminMfaChallengeAt = Date.now();
+      delete req.session.adminMfaVerifiedAt;
+    }
     await saveSession(req);
-    res.json({ user: userDto(user), csrfToken: req.session.csrfToken });
+    res.json({
+      user: userDto(user), csrfToken: req.session.csrfToken,
+      adminMfaRequired: user.role === 'admin',
+      adminMfaSetupRequired: user.role === 'admin' && !user.admin_totp_cipher
+    });
   } catch (error) { next(error); }
 });
-app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: userDto(req.user) }));
+app.get('/api/auth/me', requireAuth, (req, res) => res.json({
+  user: userDto(req.user),
+  adminMfaRequired: req.user.role === 'admin' && (!req.user.admin_totp_cipher || !isAdminMfaVerified(req)),
+  adminMfaSetupRequired: req.user.role === 'admin' && !req.user.admin_totp_cipher
+}));
+
+// Administrator TOTP enrollment and challenge. The setup seed is encrypted even while
+// temporarily held in the MongoDB-backed session, and is only persisted to the user
+// record after the first valid authenticator code is supplied.
+app.post('/api/admin/security/mfa/enroll', authLimiter, adminMfaLimiter, async (req, res, next) => {
+  try {
+    if (req.user.role !== 'admin' || req.user.status !== 'active') return apiError(res, 403, 'An active administrator account is required.');
+    if (req.user.admin_totp_cipher) return apiError(res, 409, 'Administrator authenticator MFA is already enabled. Contact the system operator to reset it.');
+    const currentPassword = String(req.body?.currentPassword || '');
+    if (!currentPassword || currentPassword.length > 128 || !(await bcrypt.compare(currentPassword, req.user.password_hash))) {
+      return apiError(res, 403, 'The current administrator password is incorrect.');
+    }
+    let secret;
+    if (req.session.adminMfaSetupCipher) secret = decryptTotpSecret(req.session.adminMfaSetupCipher, ADMIN_MFA_ENCRYPTION_KEY);
+    else {
+      secret = generateTotpSecret();
+      req.session.adminMfaSetupCipher = encryptTotpSecret(secret, ADMIN_MFA_ENCRYPTION_KEY);
+    }
+    req.session.adminMfaSetupAt = Date.now();
+    await saveSession(req);
+    res.set('Cache-Control', 'no-store, max-age=0');
+    return res.json({ secret, otpauthUri: makeOtpAuthUri(secret, req.user.email), message: 'Add this key to an authenticator app, then enter its current six-digit code to enable MFA.' });
+  } catch (error) { next(error); }
+});
+app.post('/api/admin/security/mfa/confirm-enrollment', authLimiter, adminMfaLimiter, async (req, res, next) => {
+  try {
+    if (req.user.role !== 'admin' || req.user.status !== 'active') return apiError(res, 403, 'An active administrator account is required.');
+    if (req.user.admin_totp_cipher) return apiError(res, 409, 'Administrator authenticator MFA is already enabled.');
+    if (!req.session.adminMfaSetupCipher || Date.now() - Number(req.session.adminMfaSetupAt || 0) > 10 * 60 * 1000) {
+      return apiError(res, 409, 'The authenticator setup expired. Start setup again.');
+    }
+    const secret = decryptTotpSecret(req.session.adminMfaSetupCipher, ADMIN_MFA_ENCRYPTION_KEY);
+    const acceptedStep = verifyTotp(secret, req.body?.code);
+    if (acceptedStep === null) return apiError(res, 400, 'The authenticator code is invalid or expired. Check your device time and try again.');
+    const cipher = encryptTotpSecret(secret, ADMIN_MFA_ENCRYPTION_KEY);
+    await runTransaction(async mongoSession => {
+      const update = await db.collection('users').updateOne(
+        { _id: req.user._id, role: 'admin', status: 'active', admin_totp_cipher: { $exists: false } },
+        { $set: { admin_totp_cipher: cipher, admin_totp_last_step: acceptedStep, admin_totp_enabled_at: now(), updated_at: now() } },
+        { session: mongoSession }
+      );
+      if (update.modifiedCount !== 1) throw new Error('MFA_ALREADY_ENABLED');
+      await audit(req.user._id, 'admin_mfa_enabled', req.user._id, { method: 'TOTP' }, mongoSession);
+    });
+    delete req.session.adminMfaSetupCipher;
+    delete req.session.adminMfaSetupAt;
+    req.session.adminMfaUserId = req.user._id;
+    req.session.adminMfaVerifiedAt = Date.now();
+    await saveSession(req);
+    const user = await db.collection('users').findOne({ _id: req.user._id });
+    res.set('Cache-Control', 'no-store, max-age=0');
+    return res.json({ ok: true, user: userDto(user), csrfToken: req.session.csrfToken, message: 'Administrator authenticator MFA is now enabled.' });
+  } catch (error) {
+    if (error.message === 'MFA_ALREADY_ENABLED') return apiError(res, 409, 'Administrator authenticator MFA was enabled in another request. Sign in again.');
+    next(error);
+  }
+});
+app.post('/api/admin/security/mfa/verify', authLimiter, adminMfaLimiter, async (req, res, next) => {
+  try {
+    if (req.user.role !== 'admin' || req.user.status !== 'active' || !req.user.admin_totp_cipher) return apiError(res, 403, 'Administrator authenticator MFA is not configured.');
+    const secret = decryptTotpSecret(req.user.admin_totp_cipher, ADMIN_MFA_ENCRYPTION_KEY);
+    const acceptedStep = verifyTotp(secret, req.body?.code);
+    if (acceptedStep === null) return apiError(res, 400, 'The authenticator code is invalid or expired. Check your device time and try again.');
+    await runTransaction(async mongoSession => {
+      const updated = await db.collection('users').updateOne({
+        _id: req.user._id, role: 'admin', status: 'active',
+        $or: [{ admin_totp_last_step: { $exists: false } }, { admin_totp_last_step: { $lt: acceptedStep } }]
+      }, { $set: { admin_totp_last_step: acceptedStep } }, { session: mongoSession });
+      if (updated.modifiedCount !== 1) throw new Error('MFA_CODE_REPLAYED');
+      await audit(req.user._id, 'admin_mfa_verified', req.user._id, { method: 'TOTP' }, mongoSession);
+    });
+    delete req.session.adminMfaSetupCipher;
+    delete req.session.adminMfaSetupAt;
+    req.session.adminMfaUserId = req.user._id;
+    req.session.adminMfaVerifiedAt = Date.now();
+    await saveSession(req);
+    const user = await db.collection('users').findOne({ _id: req.user._id });
+    res.set('Cache-Control', 'no-store, max-age=0');
+    return res.json({ ok: true, user: userDto(user), csrfToken: req.session.csrfToken, message: 'Administrator verification successful.' });
+  } catch (error) {
+    if (error.message === 'MFA_CODE_REPLAYED') return apiError(res, 409, 'This authenticator code has already been used. Wait for the next code and try again.');
+    next(error);
+  }
+});
 app.post('/api/auth/change-password', requireAuth, authLimiter, async (req, res, next) => {
   try {
     const currentPassword = String(req.body?.currentPassword || '');
     const newPassword = String(req.body?.newPassword || '');
     const confirmPassword = String(req.body?.confirmPassword || '');
     if (!currentPassword || currentPassword.length > 128) return apiError(res, 400, 'Enter your current password.');
-    if (newPassword.length < 10 || newPassword.length > 128 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
-      return apiError(res, 400, 'New password must be 10–128 characters and include at least one letter and one number.');
+    const minimumPasswordLength = req.user.role === 'admin' ? 14 : 10;
+    if (newPassword.length < minimumPasswordLength || newPassword.length > 128 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      return apiError(res, 400, `New password must be ${minimumPasswordLength}–128 characters and include at least one letter and one number.`);
     }
     if (newPassword !== confirmPassword) return apiError(res, 400, 'New password and confirmation do not match.');
     if (currentPassword === newPassword) return apiError(res, 400, 'Choose a new password different from your current password.');
@@ -541,8 +681,19 @@ app.post('/api/auth/change-password', requireAuth, authLimiter, async (req, res,
     );
     if (result.modifiedCount !== 1) return apiError(res, 409, 'Your password changed in another request. Refresh and try again.');
 
+    const sessions = db.collection('sessions');
+    const sessionNeedle = new RegExp('\"userId\"\\s*:\\s*\"' + escapedRegExp(req.user._id) + '\"');
+    await sessions.deleteMany({ _id: { $ne: req.sessionID }, $or: [{ 'session.userId': req.user._id }, { session: sessionNeedle }] });
+    await regenerateSession(req);
+    req.session.userId = req.user._id;
+    req.session.csrfToken = newCsrf();
+    if (req.user.role === 'admin') {
+      req.session.adminMfaUserId = req.user._id;
+      req.session.adminMfaChallengeAt = Date.now();
+    }
+    await saveSession(req);
     res.set('Cache-Control', 'no-store, max-age=0');
-    return res.json({ ok: true, message: 'Your password has been changed successfully.' });
+    return res.json({ ok: true, csrfToken: req.session.csrfToken, adminMfaRequired: req.user.role === 'admin', message: 'Your password has been changed. Other sessions have been signed out.' });
   } catch (error) { next(error); }
 });
 app.put('/api/profile/contact', requireAuth, mutationLimiter, async (req, res, next) => {
@@ -665,7 +816,7 @@ app.get('/api/notifications/push-public-key', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ publicKey: config?.publicText || '', configured: Boolean(config) });
 });
-app.get('/api/notifications/preferences', requireAuth, async (req, res, next) => {
+app.get('/api/notifications/preferences', requireAuth, requireAdminMfaIfAdmin, async (req, res, next) => {
   try {
     const [preference, subscriptionCount] = await Promise.all([
       db.collection('notification_preferences').findOne({ _id: req.user._id }),
@@ -675,7 +826,7 @@ app.get('/api/notifications/preferences', requireAuth, async (req, res, next) =>
     res.json({ inAppEnabled: preference?.in_app_enabled !== false, pushEnabled: preference?.push_enabled === true && subscriptionCount > 0, pushConfigured: hasVapidConfig(), subscriptionCount });
   } catch (error) { next(error); }
 });
-app.put('/api/notifications/preferences', requireAuth, mutationLimiter, async (req, res, next) => {
+app.put('/api/notifications/preferences', requireAuth, requireAdminMfaIfAdmin, mutationLimiter, async (req, res, next) => {
   try {
     if (typeof req.body?.inAppEnabled !== 'boolean') return apiError(res, 400, 'Choose whether in-app notifications are enabled.');
     await db.collection('notification_preferences').updateOne({ _id: req.user._id }, {
@@ -685,7 +836,7 @@ app.put('/api/notifications/preferences', requireAuth, mutationLimiter, async (r
     res.json({ ok: true });
   } catch (error) { next(error); }
 });
-app.post('/api/notifications/subscribe', requireAuth, mutationLimiter, async (req, res, next) => {
+app.post('/api/notifications/subscribe', requireAuth, requireAdminMfaIfAdmin, mutationLimiter, async (req, res, next) => {
   try {
     if (!hasVapidConfig()) return apiError(res, 503, 'Browser push notifications are not configured on the server yet. In-app notifications remain available.');
     const value = req.body?.subscription;
@@ -705,7 +856,7 @@ app.post('/api/notifications/subscribe', requireAuth, mutationLimiter, async (re
     res.json({ ok: true, message: 'Browser push notifications enabled for this account.' });
   } catch (error) { next(error); }
 });
-app.post('/api/notifications/unsubscribe', requireAuth, mutationLimiter, async (req, res, next) => {
+app.post('/api/notifications/unsubscribe', requireAuth, requireAdminMfaIfAdmin, mutationLimiter, async (req, res, next) => {
   try {
     await Promise.all([
       db.collection('push_subscriptions').deleteMany({ user_id: req.user._id }),
@@ -714,7 +865,7 @@ app.post('/api/notifications/unsubscribe', requireAuth, mutationLimiter, async (
     res.json({ ok: true, message: 'Browser push notifications disabled for this account.' });
   } catch (error) { next(error); }
 });
-app.get('/api/notifications', requireAuth, async (req, res, next) => {
+app.get('/api/notifications', requireAuth, requireAdminMfaIfAdmin, async (req, res, next) => {
   try {
     await deliverRecentPendingPushes(req.user._id);
     const preference = await db.collection('notification_preferences').findOne({ _id: req.user._id });
@@ -730,7 +881,7 @@ app.get('/api/notifications', requireAuth, async (req, res, next) => {
     res.json({ notifications: rows.map(notificationDto), unreadCount, inAppEnabled: true });
   } catch (error) { next(error); }
 });
-app.post('/api/notifications/read-all', requireAuth, mutationLimiter, async (req, res, next) => {
+app.post('/api/notifications/read-all', requireAuth, requireAdminMfaIfAdmin, mutationLimiter, async (req, res, next) => {
   try {
     const filter = { recipient_id: req.user._id, recipient_role: req.user.role, read_at: null };
     if (req.user.role !== 'admin') filter.kind = { $ne: 'deposit_request' };
@@ -738,7 +889,7 @@ app.post('/api/notifications/read-all', requireAuth, mutationLimiter, async (req
     res.json({ ok: true, updated: result.modifiedCount });
   } catch (error) { next(error); }
 });
-app.post('/api/notifications/:id/read', requireAuth, mutationLimiter, async (req, res, next) => {
+app.post('/api/notifications/:id/read', requireAuth, requireAdminMfaIfAdmin, mutationLimiter, async (req, res, next) => {
   try {
     const filter = { _id: req.params.id, recipient_id: req.user._id, recipient_role: req.user.role, read_at: null };
     if (req.user.role !== 'admin') filter.kind = { $ne: 'deposit_request' };
@@ -858,10 +1009,10 @@ app.get('/api/payouts/:id/receipt', requireAuth, async (req, res, next) => {
 });
 app.post('/api/deposits', requireAuth, mutationLimiter, async (req, res, next) => {
   try {
-    const amount = Number(req.body?.amountUsdt);
+    const usdtMicro = parseUsdtMicro(req.body?.amountUsdt);
     const network = String(req.body?.network || '').toUpperCase();
     let txHash = String(req.body?.txHash || '').trim();
-    if (!Number.isFinite(amount) || amount < MIN_DEPOSIT_USDT || amount > 10_000_000) return apiError(res, 400, 'Minimum USDT deposit is 10 USDT. Enter an amount from 10 USDT up to the transaction limit.');
+    if (!Number.isSafeInteger(usdtMicro) || usdtMicro < MIN_DEPOSIT_USDT * 1_000_000 || usdtMicro > MAX_DEPOSIT_CREDIT_MICRO) return apiError(res, 400, 'Minimum USDT deposit is 10 USDT. Enter an amount from 10 USDT up to the transaction limit, with no more than 6 decimal places.');
     if (network !== 'TRC20') return apiError(res, 400, 'Only USDT on TRON (TRC20) is supported.');
     if (!validTransactionHash(network, txHash)) return apiError(res, 400, 'Enter a valid 64-character hexadecimal TRC20 transaction hash.');
     const depositAddress = await effectiveDepositAddress(network);
@@ -869,8 +1020,6 @@ app.post('/api/deposits', requireAuth, mutationLimiter, async (req, res, next) =
     txHash = txHash.toLowerCase();
     const prior = await db.collection('transactions').findOne({ network, tx_hash: txHash }, { projection: { _id: 1 } });
     if (prior) return apiError(res, 409, 'This transaction hash has already been submitted for this network.');
-    const usdtMicro = toUsdtMicro(amount);
-    if (!Number.isSafeInteger(usdtMicro) || usdtMicro <= 0) return apiError(res, 400, 'Deposit amount is outside the supported range.');
     const txId = id('DEP'); const created = now(); const depositRate = await currentRate();
     const amountPaise = toPaise(fromUsdtMicro(usdtMicro) * depositRate);
     if (!Number.isSafeInteger(amountPaise) || amountPaise < 0) return apiError(res, 400, 'Deposit amount is outside the supported currency range.');
@@ -900,27 +1049,47 @@ app.post('/api/deposits', requireAuth, mutationLimiter, async (req, res, next) =
 });
 app.post('/api/payouts', requireAuth, mutationLimiter, async (req, res, next) => {
   try {
-    const amount = Number(req.body?.amountInr);
+    const amountPaise = parseInrPaise(req.body?.amountInr, MAX_PAYOUT_INR);
     const bankId = String(req.body?.bankId || '');
-    if (!Number.isFinite(amount) || amount < MIN_PAYOUT_INR || amount > MAX_PAYOUT_INR) return apiError(res, 400, 'Minimum INR withdrawal is ₹1,000 and maximum is ₹100,000 per payout request.');
+    if (!Number.isSafeInteger(amountPaise) || amountPaise < MIN_PAYOUT_INR * 100 || amountPaise > MAX_PAYOUT_INR * 100) return apiError(res, 400, 'Minimum INR withdrawal is ₹1,000 and maximum is ₹100,000 per payout request, with at most 2 decimal places.');
+    const amountInr = fromPaise(amountPaise);
+    const rawIdempotencyKey = String(req.get('Idempotency-Key') || req.body?.idempotencyKey || '').trim();
+    if (!rawIdempotencyKey) return apiError(res, 400, 'This app version is missing a secure payout request key. Refresh CKXchange and review your payout again.');
+    if (!/^[A-Za-z0-9._:-]{16,100}$/.test(rawIdempotencyKey)) return apiError(res, 400, 'The payout request key is invalid. Refresh the payout review and try again.');
+    const idempotencyKey = rawIdempotencyKey;
+    const idempotencyFingerprint = crypto.createHash('sha256').update(`${amountPaise}:${bankId}`).digest('hex');
+    const existingPayout = await db.collection('transactions').findOne({ user_id: req.user._id, type: 'payout', idempotency_key: idempotencyKey });
+    if (existingPayout) {
+      if (existingPayout.idempotency_fingerprint !== idempotencyFingerprint) return apiError(res, 409, 'This payout request key was already used for different details. Review the payout again.');
+      return res.status(200).json({ transaction: transactionDto(existingPayout), message: 'This payout request was already received; no additional funds were reserved.' });
+    }
     const bank = await db.collection('banks').findOne({ _id: bankId, user_id: req.user._id });
     if (!bank) return apiError(res, 400, 'Choose a saved bank account.');
-    const amountPaise = toPaise(amount);
     const currentExchangeRate = await currentRate();
-    const usdtMicro = Math.ceil((amountPaise / 100 / currentExchangeRate) * 1_000_000 - 1e-9);
+    const usdtMicro = Math.ceil((amountInr / currentExchangeRate) * 1_000_000 - 1e-9);
     if (!Number.isSafeInteger(usdtMicro) || usdtMicro <= 0) return apiError(res, 400, 'Payout amount is outside the supported range.');
     const txId = id('PAY'); const created = now();
     const transaction = await runTransaction(async mongoSession => {
+      const transactions = db.collection('transactions');
+      const previous = await transactions.findOne({ user_id: req.user._id, type: 'payout', idempotency_key: idempotencyKey }, { session: mongoSession });
+      if (previous) {
+        if (previous.idempotency_fingerprint !== idempotencyFingerprint) throw new Error('IDEMPOTENCY_CONFLICT');
+        return previous;
+      }
       const users = db.collection('users');
-      const user = await users.findOne({ _id: req.user._id, role: { $in: ['user', 'admin'] }, status: 'active' }, { session: mongoSession, projection: { available_usdt_micro: 1 } });
+      const user = await users.findOne({ _id: req.user._id, role: { $in: ['user', 'admin'] }, status: 'active' }, { session: mongoSession, projection: { available_usdt_micro: 1, reserved_usdt_micro: 1 } });
       if (!user) throw new Error('ACCOUNT_NOT_ACTIVE');
-      if (user.available_usdt_micro < usdtMicro) throw new Error('INSUFFICIENT_BALANCE');
-      const changed = await users.updateOne({ _id: req.user._id, role: { $in: ['user', 'admin'] }, status: 'active', available_usdt_micro: { $gte: usdtMicro } }, { $inc: { available_usdt_micro: -usdtMicro, reserved_usdt_micro: usdtMicro } }, { session: mongoSession });
+      const availableBalance = Number(user.available_usdt_micro);
+      if (!Number.isSafeInteger(availableBalance) || availableBalance < 0) throw new Error('BALANCE_RANGE');
+      if (availableBalance < usdtMicro) throw new Error('INSUFFICIENT_BALANCE');
+      const reservedBalance = Number(user.reserved_usdt_micro || 0);
+      if (!Number.isSafeInteger(reservedBalance) || reservedBalance < 0 || reservedBalance > MAX_SAFE_MONEY_MICRO - usdtMicro) throw new Error('BALANCE_RANGE');
+      const changed = await users.updateOne({ _id: req.user._id, role: { $in: ['user', 'admin'] }, status: 'active', available_usdt_micro: { $gte: usdtMicro }, reserved_usdt_micro: { $lte: MAX_SAFE_MONEY_MICRO - usdtMicro } }, { $inc: { available_usdt_micro: -usdtMicro, reserved_usdt_micro: usdtMicro } }, { session: mongoSession });
       if (changed.modifiedCount !== 1) throw new Error('INSUFFICIENT_BALANCE');
       const txn = { _id: txId, user_id: req.user._id, type: 'payout', status: 'pending', amount_paise: amountPaise, usdt_micro: usdtMicro,
-        bank_id: bank._id, bank_holder: bank.holder, bank_cipher: bank.account_cipher, bank_last4: bank.account_last4, bank_name: bank.bank_name,
+        idempotency_key: idempotencyKey, idempotency_fingerprint: idempotencyFingerprint, bank_id: bank._id, bank_holder: bank.holder, bank_cipher: bank.account_cipher, bank_last4: bank.account_last4, bank_name: bank.bank_name,
         branch_name: bank.branch_name, ifsc: bank.ifsc, created_at: created, updated_at: created };
-      await db.collection('transactions').insertOne(txn, { session: mongoSession });
+      await transactions.insertOne(txn, { session: mongoSession });
       await db.collection('ledger').insertOne({ _id: `${txId}:payout_reserve`, user_id: req.user._id, transaction_id: txId, entry_type: 'payout_reserve', available_delta_micro: -usdtMicro, reserved_delta_micro: usdtMicro, created_at: created }, { session: mongoSession });
       // Record the customer request in the same transaction. Destination details are joined securely
       // from the protected transaction record at audit-read time rather than duplicated in the log.
@@ -931,7 +1100,17 @@ app.post('/api/payouts', requireAuth, mutationLimiter, async (req, res, next) =>
       return txn;
     });
     res.status(201).json({ transaction: transactionDto(transaction), message: 'Payout request created and funds reserved. Status: Pending.' });
-  } catch (error) { if (error.message === 'INSUFFICIENT_BALANCE') return apiError(res, 409, 'Insufficient available USDT balance. The request was not created.'); if (error.message === 'ACCOUNT_NOT_ACTIVE') return apiError(res, 409, 'Your account is not active. Please sign in again.'); next(error); }
+  } catch (error) {
+    if (error.message === 'INSUFFICIENT_BALANCE') return apiError(res, 409, 'Insufficient available USDT balance. The request was not created.');
+    if (error.message === 'ACCOUNT_NOT_ACTIVE') return apiError(res, 409, 'Your account is not active. Please sign in again.');
+    if (error.message === 'IDEMPOTENCY_CONFLICT') return apiError(res, 409, 'This payout request key was already used for different details. Review the payout again.');
+    if (error.message === 'BALANCE_RANGE') return apiError(res, 409, 'Wallet balance is outside the supported safe range. Contact support.');
+    if (duplicateKeyError(error)) {
+      const previous = await db.collection('transactions').findOne({ user_id: req.user._id, type: 'payout', idempotency_key: idempotencyKey });
+      if (previous && previous.idempotency_fingerprint === idempotencyFingerprint) return res.status(200).json({ transaction: transactionDto(previous), message: 'This payout request was already received; no additional funds were reserved.' });
+    }
+    next(error);
+  }
 });
 
 // Admin APIs are centrally protected. Aggregations and state transitions execute against MongoDB.
@@ -1207,8 +1386,15 @@ app.post('/api/admin/deposits/:id/approve', mutationLimiter, async (req, res, ne
         inr_per_usdt: depositRate, credit_adjustment_reason: adjusted ? adjustmentReason : ''
       } }, { session: mongoSession });
       if (changed.modifiedCount !== 1) throw new Error('NOT_PENDING');
-      const credit = await db.collection('users').updateOne({ _id: txn.user_id, status: 'active' }, { $inc: { available_usdt_micro: creditedMicro } }, { session: mongoSession });
-      if (credit.matchedCount !== 1) throw new Error('USER_NOT_FOUND');
+      const creditOwner = await db.collection('users').findOne({ _id: txn.user_id, status: 'active' }, { session: mongoSession, projection: { available_usdt_micro: 1 } });
+      if (!creditOwner) throw new Error('USER_NOT_FOUND');
+      const availableBeforeCredit = Number(creditOwner.available_usdt_micro || 0);
+      if (!Number.isSafeInteger(availableBeforeCredit) || availableBeforeCredit < 0 || availableBeforeCredit > MAX_SAFE_MONEY_MICRO - creditedMicro) throw new Error('BALANCE_RANGE');
+      const credit = await db.collection('users').updateOne(
+        { _id: txn.user_id, status: 'active', available_usdt_micro: { $lte: MAX_SAFE_MONEY_MICRO - creditedMicro } },
+        { $inc: { available_usdt_micro: creditedMicro } }, { session: mongoSession }
+      );
+      if (credit.modifiedCount !== 1) throw new Error('BALANCE_RANGE');
       await db.collection('ledger').insertOne({ _id: `${txn._id}:deposit_credit`, user_id: txn.user_id, transaction_id: txn._id, entry_type: 'deposit_credit', available_delta_micro: creditedMicro, reserved_delta_micro: 0, created_at: updatedAt }, { session: mongoSession });
       await audit(req.user._id, 'deposit_approved_manual_verification', txn._id, {
         network: txn.network, txHash: txn.tx_hash, requestedUsdt: fromUsdtMicro(requestedMicro),
@@ -1226,6 +1412,7 @@ app.post('/api/admin/deposits/:id/approve', mutationLimiter, async (req, res, ne
     if (error.message === 'NOT_FOUND') return apiError(res, 404, 'Deposit request not found.');
     if (error.message === 'NOT_PENDING') return apiError(res, 409, 'Deposit has already been reviewed.');
     if (error.message === 'USER_NOT_FOUND') return apiError(res, 409, 'The deposit owner is no longer active; no credit was applied.');
+    if (error.message === 'BALANCE_RANGE') return apiError(res, 409, 'The customer balance would exceed the supported safe range; no credit was applied. Contact support.');
     if (error.message === 'INVALID_CREDIT_AMOUNT') return apiError(res, 400, 'Enter a valid verified credit amount.');
     if (error.message === 'ADJUSTMENT_REASON_REQUIRED') return apiError(res, 400, 'Enter a reason when the verified credit differs from the requested amount.');
     next(error);
@@ -1263,6 +1450,10 @@ app.post('/api/admin/payouts/:id/complete', mutationLimiter, async (req, res, ne
       const txn = await db.collection('transactions').findOne({ _id: req.params.id, type: 'payout' }, { session: mongoSession });
       if (!txn) throw new Error('NOT_FOUND');
       if (txn.status !== 'processing') throw new Error('NOT_PROCESSING');
+      if (!Number.isSafeInteger(txn.usdt_micro) || txn.usdt_micro <= 0) throw new Error('RESERVE_MISMATCH');
+      const owner = await db.collection('users').findOne({ _id: txn.user_id }, { session: mongoSession, projection: { reserved_usdt_micro: 1 } });
+      const reservedBeforePayment = Number(owner?.reserved_usdt_micro ?? 0);
+      if (!owner || !Number.isSafeInteger(reservedBeforePayment) || reservedBeforePayment < txn.usdt_micro) throw new Error('RESERVE_MISMATCH');
       const result = await db.collection('transactions').updateOne({ _id: txn._id, status: 'processing' }, { $set: { status: 'success', bank_reference: reference, updated_at: now() } }, { session: mongoSession });
       if (result.modifiedCount !== 1) throw new Error('NOT_PROCESSING');
       const release = await db.collection('users').updateOne({ _id: txn.user_id, reserved_usdt_micro: { $gte: txn.usdt_micro } }, { $inc: { reserved_usdt_micro: -txn.usdt_micro } }, { session: mongoSession });
@@ -1290,7 +1481,12 @@ async function releasePayout(req, res, desiredStatus) {
       const txn = await db.collection('transactions').findOne({ _id: req.params.id, type: 'payout' }, { session: mongoSession });
       if (!txn) throw new Error('NOT_FOUND');
       if (!['pending', 'processing'].includes(txn.status)) throw new Error('NOT_ACTIONABLE');
-      const release = await db.collection('users').updateOne({ _id: txn.user_id, reserved_usdt_micro: { $gte: txn.usdt_micro } }, { $inc: { available_usdt_micro: txn.usdt_micro, reserved_usdt_micro: -txn.usdt_micro } }, { session: mongoSession });
+      if (!Number.isSafeInteger(Number(txn.usdt_micro)) || txn.usdt_micro <= 0) throw new Error('RESERVE_MISMATCH');
+      const owner = await db.collection('users').findOne({ _id: txn.user_id, status: 'active' }, { session: mongoSession, projection: { available_usdt_micro: 1, reserved_usdt_micro: 1 } });
+      const availableBeforeRelease = Number(owner?.available_usdt_micro ?? 0);
+      const reservedBeforeRelease = Number(owner?.reserved_usdt_micro ?? 0);
+      if (!owner || !Number.isSafeInteger(availableBeforeRelease) || availableBeforeRelease < 0 || availableBeforeRelease > MAX_SAFE_MONEY_MICRO - txn.usdt_micro || !Number.isSafeInteger(reservedBeforeRelease) || reservedBeforeRelease < txn.usdt_micro) throw new Error('RESERVE_MISMATCH');
+      const release = await db.collection('users').updateOne({ _id: txn.user_id, status: 'active', reserved_usdt_micro: { $gte: txn.usdt_micro }, available_usdt_micro: { $lte: MAX_SAFE_MONEY_MICRO - txn.usdt_micro } }, { $inc: { available_usdt_micro: txn.usdt_micro, reserved_usdt_micro: -txn.usdt_micro } }, { session: mongoSession });
       if (release.modifiedCount !== 1) throw new Error('RESERVE_MISMATCH');
       const changed = await db.collection('transactions').updateOne({ _id: txn._id, status: { $in: ['pending', 'processing'] } }, { $set: { status: desiredStatus, rejection_reason: reason, updated_at: now() } }, { session: mongoSession });
       if (changed.modifiedCount !== 1) throw new Error('NOT_ACTIONABLE');
@@ -1312,8 +1508,9 @@ const INDEX_HTML_PATH = path.join(appRoot, 'views', 'index.html');
 async function activeAdminForRequest(req) {
   const userId = req.session?.userId;
   if (!userId) return false;
-  const user = await db.collection('users').findOne({ _id: userId }, { projection: { role: 1, status: 1 } });
-  return !!user && user.status === 'active' && user.role === 'admin';
+  const user = await db.collection('users').findOne({ _id: userId }, { projection: { role: 1, status: 1, admin_totp_cipher: 1 } });
+  const verifiedAt = Number(req.session.adminMfaVerifiedAt || 0);
+  return !!user && user.status === 'active' && user.role === 'admin' && !!user.admin_totp_cipher && req.session.adminMfaUserId === userId && verifiedAt > 0 && verifiedAt <= Date.now() && Date.now() - verifiedAt <= ADMIN_MFA_SESSION_MS;
 }
 async function sendAppShell(req, res, forceAdmin = false) {
   const isAdmin = await activeAdminForRequest(req);
@@ -1330,7 +1527,8 @@ app.use(express.static(path.join(appRoot, 'public'), { etag: true, maxAge: IS_PR
 app.get(/^\/(?!api(?:\/|$)).*/, (req, res, next) => sendAppShell(req, res).catch(next));
 app.use('/api', (req, res) => apiError(res, 404, 'API endpoint not found.'));
 app.use((error, req, res, next) => {
-  console.error('[server-error]', error?.stack || error);
+  if (IS_PROD) console.error('[server-error]', { method: req.method, path: req.path, name: error?.name, code: error?.code });
+  else console.error('[server-error]', error?.stack || error);
   if (res.headersSent) return next(error);
   const msg = IS_PROD ? 'An unexpected server error occurred.' : (error.message || 'Unexpected server error.');
   res.status(500).json({ error: msg });

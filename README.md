@@ -28,13 +28,14 @@ In the project folder, first check whether `.env` already exists:
 ls -la .env .env.example
 ```
 
-If this is a new install and `.env` does not exist, copy the template. If `.env` already exists from the SQLite version, **do not overwrite it**—open that existing file and add `MONGODB_URI` and `MONGODB_DB`, preserving the original `BANK_ENCRYPTION_KEY` and `SESSION_SECRET`. Generate secrets only for a genuinely new install.
+If this is a new install and `.env` does not exist, copy the template. If `.env` already exists from the SQLite version, **do not overwrite it**—open that existing file and add `MONGODB_URI` and `MONGODB_DB`, preserving the original `BANK_ENCRYPTION_KEY` and `SESSION_SECRET`, and adding a new `ADMIN_MFA_ENCRYPTION_KEY`. Generate secrets only for a genuinely new install.
 
 ```bash
 # Run only if .env does not already exist:
 cp .env.example .env
 
 # Generate values only when you need to create new secrets:
+openssl rand -hex 32
 openssl rand -hex 32
 openssl rand -hex 32
 nano .env
@@ -50,15 +51,16 @@ PORT=3000
 APP_ORIGIN=http://localhost:3000
 SESSION_SECRET=PASTE_FIRST_RANDOM_VALUE_HERE
 BANK_ENCRYPTION_KEY=PASTE_SECOND_RANDOM_VALUE_HERE
+ADMIN_MFA_ENCRYPTION_KEY=PASTE_THIRD_RANDOM_VALUE_HERE
 INR_PER_USDT=106
 DEPOSIT_ADDRESS_TRC20=
 ```
 
-Replace the sample connection string and both secret placeholders. `SESSION_SECRET` must be at least 32 characters. `BANK_ENCRYPTION_KEY` must be exactly 64 hexadecimal characters.
+Replace the sample connection string and all three secret placeholders. Generate three separate outputs using `openssl rand -hex 32`. `SESSION_SECRET` must be at least 32 characters. `BANK_ENCRYPTION_KEY` and `ADMIN_MFA_ENCRYPTION_KEY` must each be different, independently generated 64-character hexadecimal keys. Keep the same `ADMIN_MFA_ENCRYPTION_KEY` in every environment connected to the same database; it encrypts the administrators' authenticator secret.
 
 **Keep the existing `BANK_ENCRYPTION_KEY` if you are importing an old CKXchange SQLite database.** It is required to decrypt bank account numbers encrypted by the previous version. If you generate a new key, migrated bank account ciphertext will not be readable.
 
-Never share `.env`, commit it to Git, paste secrets into chat, or place database connection credentials in frontend JavaScript.
+Never share `.env`, commit it to Git, paste secrets into chat, or place database connection credentials in frontend JavaScript. Generate the dedicated MFA key with `openssl rand -hex 32`; use the same value in local `.env` and Vercel for the same database.
 
 ## 3. Install and run
 
@@ -66,6 +68,8 @@ Never share `.env`, commit it to Git, paste secrets into chat, or place database
 npm install
 npm run check
 npm test
+npm audit
+npm audit --omit=dev
 npm start
 ```
 
@@ -186,6 +190,7 @@ Set these in Vercel's environment settings, not in client-side JavaScript:
 | `APP_ORIGIN` | Exact public origin, e.g. `https://your-project.vercel.app` (no trailing slash) |
 | `SESSION_SECRET` | New random secret, at least 32 characters |
 | `BANK_ENCRYPTION_KEY` | 64-character hexadecimal key |
+| `ADMIN_MFA_ENCRYPTION_KEY` | Separate 64-character hexadecimal key; use the same value for all deployments sharing this database |
 | `MONGODB_MAX_POOL_SIZE` | `5` |
 | `MONGODB_SERVER_SELECTION_TIMEOUT_MS` | `15000` |
 | `INR_PER_USDT` | Initial rate, e.g. `106` |
@@ -303,3 +308,14 @@ The full account number on a payout slip is returned by a dedicated no-cache end
 - Added a MAX button that fills the payout amount with the smaller of the available INR value and the ₹100,000 per-request cap; rounding ensures the amount does not overrun available micro-USDT.
 - Enforced the ₹100,000 maximum in the server payout endpoint as well as the client form.
 - Bumped PWA asset cache/version strings so installed apps fetch the updated UI.
+
+
+## 8. Administrator authenticator MFA and payout protection
+
+All administrator accounts must enroll a TOTP authenticator on first sign-in. Use an authenticator app, store its recovery information securely, and keep `ADMIN_MFA_ENCRYPTION_KEY` backed up offline. The setup key is shown once during enrollment. MFA verification expires after 12 hours, and a time-based code cannot be reused. If the key is lost or rotated, the stored MFA seed cannot be decrypted; follow the documented break-glass recovery procedure in `SECURITY-HARDENING-V2.5.0.md`.
+
+Payout API requests require a unique idempotency key. The current browser client generates one at review time and retains it for retries while that review remains open. A retry with the same key and same amount/bank returns the original payout instead of reserving funds again.
+
+Run `npm run audit:ledger` only against the intended database to produce a read-only comparison of customer balances, ledger entries, and transaction states. Review legacy opening-balance differences with a qualified reviewer; the tool deliberately does not repair them.
+
+See `SECURITY-HARDENING-V2.5.0.md` before deploying this release.

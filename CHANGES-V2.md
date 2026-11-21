@@ -1,4 +1,18 @@
-# CKXchange v2.4.15
+# CKXchange v2.5.0
+
+## Backend and financial security hardening
+- Added mandatory TOTP authenticator MFA for every administrator, with first-login enrollment, encrypted secrets under a dedicated `ADMIN_MFA_ENCRYPTION_KEY`, single-use time steps, and a 12-hour verified-admin window.
+- Added an account-wide persistent rate limit for administrator MFA attempts; admin APIs, admin-only notifications, and the admin HTML shell remain blocked until MFA succeeds.
+- Added unique, server-enforced payout idempotency keys, a database unique index, and safe balance-bound checks to prevent retry/concurrency duplicates and integer overflow.
+- Added a read-only ledger reconciliation diagnostic for wallet-vs-ledger differences and transaction-state/ledger-entry inconsistencies. It never repairs or edits financial records. Payout completion now also verifies that the stored reserve amount and owner reserve are valid safe integers before releasing reserved funds.
+- Added exact paise-based INR request parsing and guarded balance release arithmetic.
+- Updated MongoDB Node.js driver minimum to 7.9.1, including the latest credential-handling fixes and pinned patched `proxy-addr` and `body-parser` transitive dependencies.
+- Added a security deployment guide covering least-privilege MongoDB roles, backups, key management, monitoring, VAPT and regulatory review requirements.
+
+## Checks
+- Unit tests cover six-decimal USDT parsing, exact INR paise parsing, TOTP RFC vectors, encrypted MFA-secret round trips, and security dependency constraints.
+- MongoDB integration tests now exercise the admin MFA setup/login/replay flow, payout idempotency, and reserve-mismatch rollback when marking a payout complete. They require a disposable MongoDB replica-set database and were not run as part of the source-only build.
+
 
 ## Fixes
 - Fixed admin USDT deposit verification when the requested amount contains thousands separators. The prompt now starts with a plain six-decimal value instead of locale-grouped text that JavaScript cannot parse with `Number()`.

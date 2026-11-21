@@ -29,6 +29,7 @@
   const state = { user: null, balance: 0, reservedUsdt: 0, rate: RATE_DEFAULT, banks: [], transactions: [], supportUsername: '', notifications: [], unreadNotifications: 0, notificationPrefs: { inAppEnabled: true, pushEnabled: false, pushConfigured: false } };
   let csrfToken = '';
   let authMode = 'login';
+  let adminMfaMode = ''; 
   let currentReceipt = null;
   let pendingPayoutReview = null;
   let ifscRequestVersion = 0;
@@ -255,7 +256,8 @@
         if (state.user) state.user.status = 'blocked';
         showBlockedAccess();
       }
-      const error = new Error(data.error || `Request failed (${response.status}).`); error.status = response.status; error.code = data.code || ''; throw error;
+      if (data.code === 'ADMIN_MFA_REQUIRED' && state.user?.role === 'admin') beginAdminMfaChallenge({ setupRequired: Boolean(data.setupRequired) });
+      const error = new Error(data.error || `Request failed (${response.status}).`); error.status = response.status; error.code = data.code || ''; error.setupRequired = Boolean(data.setupRequired); throw error;
     }
     if (data.csrfToken) csrfToken = data.csrfToken;
     return data;
@@ -268,6 +270,12 @@
     return csrfToken;
   }
   function showAuth() {
+    adminMfaMode = '';
+    if ($('adminMfaPanel')) $('adminMfaPanel').hidden = true;
+    if ($('authTabs')) $('authTabs').hidden = false;
+    ['authEmailField','authPasswordField'].forEach(id => { if ($(id)) $(id).hidden = false; });
+    if ($('authSubmit')) $('authSubmit').hidden = false;
+    if ($('authAlert')) $('authAlert').hidden = false;
     const appShell = document.querySelector('.app-shell'); if (appShell) appShell.hidden = false;
     const mobileNav = document.querySelector('.mobile-bottom'); if (mobileNav) mobileNav.hidden = false;
     const blockedScreen = $('blockedAccountScreen'); if (blockedScreen) blockedScreen.hidden = true;
@@ -340,6 +348,7 @@
           if (!viewingUserDetails) await loadAdmin();
         }
       } catch (error) {
+        if (error.code === 'ADMIN_MFA_REQUIRED') return;
         if ((error.status === 401 || error.status === 403) && $('page-admin')) {
           window.location.replace('/');
           return;
@@ -546,6 +555,42 @@
     catch (_) { renderSupportContact(''); }
   }
 
+  function beginAdminMfaChallenge({ setupRequired = false } = {}) {
+    adminMfaMode = setupRequired ? 'setup-start' : 'verify';
+    $('authOverlay').hidden = false;
+    document.body.classList.remove('auth-restoring');
+    document.body.classList.add('auth-pending');
+    $('authTitle').textContent = setupRequired ? 'Secure administrator account' : 'Verify administrator identity';
+    $('authCopy').textContent = setupRequired
+      ? 'Administrator access requires an authenticator app. Set it up once to protect all future admin sessions.'
+      : 'Enter the current six-digit code from your registered authenticator app. Verification expires after 12 hours.';
+    if ($('authTabs')) $('authTabs').hidden = true;
+    ['authNameField','authConfirmField','authEmailField','authPasswordField'].forEach(id => { if ($(id)) $(id).hidden = true; });
+    if ($('authSubmit')) $('authSubmit').hidden = true;
+    if ($('authAlert')) $('authAlert').hidden = true;
+    $('adminMfaPanel').hidden = false;
+    $('adminMfaInstruction').textContent = setupRequired
+      ? 'First-time setup: confirm your administrator password, generate a private setup key, add it to your authenticator app, then verify a code.'
+      : 'Open your authenticator app and enter the current six-digit code. Codes can only be used once.';
+    $('adminMfaPasswordField').hidden = !setupRequired;
+    $('adminMfaSecretField').hidden = true;
+    $('adminMfaCodeField').hidden = !(!setupRequired);
+    $('adminMfaCode').value = '';
+    $('adminMfaPassword').value = '';
+    $('adminMfaSubmit').textContent = setupRequired ? 'Generate authenticator key' : 'Verify and continue';
+    $('adminMfaSubmit').disabled = false;
+    if (pollHandle) clearInterval(pollHandle);
+    pollHandle = null;
+  }
+  async function finishAdminMfa(result) {
+    csrfToken = result.csrfToken || csrfToken;
+    state.user = result.user;
+    $('adminMfaPanel').hidden = true;
+    $('authOverlay').hidden = true;
+    // Reload through the server gate so the administrator-only HTML is rendered only
+    // after the server has stored a successfully verified MFA session.
+    window.location.replace('/admin');
+  }
   let initializeRunning = false;
   async function initialize() {
     if (initializeRunning) return;
@@ -571,6 +616,10 @@
         }
       }
       state.user = auth.user;
+      if (auth.adminMfaRequired) {
+        beginAdminMfaChallenge({ setupRequired: Boolean(auth.adminMfaSetupRequired) });
+        return;
+      }
       if (state.user?.status === 'blocked') {
         showBlockedAccess();
         await loadSupportContact();
@@ -635,6 +684,7 @@
     if (historyMode === 'push') history.pushState({ adminSubPage: subpage }, '', adminPathFor(subpage));
     else if (historyMode === 'replace') history.replaceState({ adminSubPage: subpage }, '', adminPathFor(subpage));
     if (load) loadAdmin().catch(error => {
+      if (error.code === 'ADMIN_MFA_REQUIRED') return;
       if (error.status === 401 || error.status === 403) {
         if ($('page-admin')) { window.location.replace('/'); return; }
         if (error.status === 401) { state.user = null; history.replaceState({}, '', '/'); showAuth(); setAuthMode('login'); }
@@ -1449,6 +1499,11 @@
         result=await request('/api/auth/register',{method:'POST',body:{name,email,password}});
       } else result=await request('/api/auth/login',{method:'POST',body:{email,password}});
       csrfToken=result.csrfToken||csrfToken; state.user=result.user;
+      if (result.adminMfaRequired) {
+        $('authForm').reset();
+        beginAdminMfaChallenge({ setupRequired: Boolean(result.adminMfaSetupRequired) });
+        return;
+      }
       // Customer HTML omits admin-only markup. Reload through the server-guarded route after admin sign-in.
       if(state.user.role === 'admin' && !isAdminPath()) { window.location.replace('/admin'); return; }
       showApplication(); await refreshState({quiet:true}); await loadSupportContact(); await loadNotifications({quiet:true}).catch(() => {});
@@ -1462,6 +1517,51 @@
     } catch(error) { $('authAlert').textContent=error.message; $('authAlert').style.color='var(--red)'; }
     finally { submit.disabled=false; }
   });
+  $('adminMfaSubmit').addEventListener('click', async () => {
+    const button = $('adminMfaSubmit');
+    button.disabled = true;
+    try {
+      if (adminMfaMode === 'setup-start') {
+        const result = await request('/api/admin/security/mfa/enroll', {
+          method: 'POST', body: { currentPassword: $('adminMfaPassword').value }
+        });
+        $('adminMfaSecret').textContent = result.secret;
+        $('adminMfaSecretField').hidden = false;
+        $('adminMfaPasswordField').hidden = true;
+        $('adminMfaCodeField').hidden = false;
+        $('adminMfaInstruction').textContent = result.message || 'Add this key to your authenticator app and enter its six-digit code.';
+        $('adminMfaCode').focus();
+        adminMfaMode = 'setup-confirm';
+        button.textContent = 'Confirm and enable MFA';
+      } else if (adminMfaMode === 'setup-confirm') {
+        const result = await request('/api/admin/security/mfa/confirm-enrollment', {
+          method: 'POST', body: { code: $('adminMfaCode').value.trim() }
+        });
+        toast(result.message || 'Authenticator protection enabled.');
+        await finishAdminMfa(result);
+      } else if (adminMfaMode === 'verify') {
+        const result = await request('/api/admin/security/mfa/verify', {
+          method: 'POST', body: { code: $('adminMfaCode').value.trim() }
+        });
+        toast(result.message || 'Administrator identity verified.');
+        await finishAdminMfa(result);
+      }
+    } catch (error) {
+      $('adminMfaInstruction').textContent = error.message || 'Administrator verification failed.';
+      $('adminMfaInstruction').style.color = 'var(--red)';
+    } finally { button.disabled = false; }
+  });
+  $('copyAdminMfaSecret').addEventListener('click', async () => {
+    const secret = $('adminMfaSecret').textContent.trim();
+    try { await navigator.clipboard.writeText(secret); toast('Authenticator setup key copied. Keep it private.'); }
+    catch (_) { toast('Select and copy the setup key manually.', 'error'); }
+  });
+  $('adminMfaCancel').addEventListener('click', async () => {
+    try { await request('/api/auth/logout', { method: 'POST', body: {} }); } catch (_) {}
+    state.user = null; csrfToken = ''; window.location.replace('/');
+  });
+  $('adminMfaCode').addEventListener('input', () => { $('adminMfaCode').value = $('adminMfaCode').value.replace(/\D/g, '').slice(0, 6); });
+
   $('logoutButton').addEventListener('click', async () => {
     if(!confirm('Sign out of CKXchange on this device?')) return;
     try { await request('/api/auth/logout',{method:'POST',body:{}}); }
@@ -1521,7 +1621,7 @@
       $('payoutReviewAmount').textContent = money(amountInr);
       $('payoutReviewUsdt').textContent = `${fmtUsdt(usdtToReserve, 6)} USDT`;
       $('payoutReviewRemaining').textContent = money(Math.max(0, availableInr - amountInr));
-      pendingPayoutReview = { bankId, amountInr };
+      pendingPayoutReview = { bankId, amountInr, idempotencyKey: (window.crypto?.randomUUID?.() || Array.from(window.crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')) };
       $('payoutReviewModal').classList.add('open');
     } catch (error) { toast(error.message || 'Could not load payout review details.', 'error'); }
     finally { if (submitButton) submitButton.disabled = wasDisabled; }
@@ -1572,9 +1672,9 @@
   $('depositAmount').addEventListener('input',updateDepositEstimate);
   $('depositNetwork').addEventListener('change',updateDepositAddress);
   $('depositForm').addEventListener('submit',async event=>{
-    event.preventDefault(); const amountUsdt=Number($('depositAmount').value); const network='TRC20'; const txHash=$('depositTxHash').value.trim();
+    event.preventDefault(); const amountUsdt=$('depositAmount').value.trim(); const network='TRC20'; const txHash=$('depositTxHash').value.trim();
     if(!networkConfig.depositConfigured){toast('Deposits are disabled until a receiving address is configured.','error');return;}
-    if(!Number.isFinite(amountUsdt) || amountUsdt < 10){toast('Minimum deposit is 10 USDT.','error');return;}
+    if(!Number.isFinite(Number(amountUsdt)) || Number(amountUsdt) < 10){toast('Minimum deposit is 10 USDT.','error');return;}
     const submit=$('depositSubmit');submit.disabled=true;
     try {
       const result=await request('/api/deposits',{method:'POST',body:{amountUsdt,network,txHash}}); await refreshState({quiet:true}); $('depositForm').reset(); updateDepositEstimate(); await updateDepositAddress(); toast(`Deposit ${result.transaction.id} submitted. Status: Pending.`); go('history'); $('historyFilter').value='deposit'; renderHistoryTable();

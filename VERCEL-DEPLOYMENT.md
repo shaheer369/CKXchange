@@ -21,7 +21,8 @@ Set them under **Project → Settings → Environment Variables**. Never put the
 | `NODE_ENV` | `production` |
 | `APP_ORIGIN` | Exact origin, e.g. `https://your-project.vercel.app`, no final slash |
 | `SESSION_SECRET` | Output of `openssl rand -hex 32` |
-| `BANK_ENCRYPTION_KEY` | A *different* output of `openssl rand -hex 32` |
+| `BANK_ENCRYPTION_KEY` | Existing key; preserve it exactly for existing encrypted bank records |
+| `ADMIN_MFA_ENCRYPTION_KEY` | A separate output of `openssl rand -hex 32`; same value in all deployments sharing this database |
 | `MONGODB_MAX_POOL_SIZE` | `5` |
 | `MONGODB_SERVER_SELECTION_TIMEOUT_MS` | `15000` |
 | `INR_PER_USDT` | Initial reference rate, e.g. `106` |
@@ -29,11 +30,13 @@ Set them under **Project → Settings → Environment Variables**. Never put the
 | `VAPID_PRIVATE_KEY` | Matching generated private key; keep secret and server-side |
 | `VAPID_SUBJECT` | Contact mailbox such as `mailto:support@your-domain.example` |
 
-If this is an existing CKXchange database, keep its original `BANK_ENCRYPTION_KEY` exactly: bank account numbers already encrypted with a different key cannot be decrypted. If the admin will configure the receiving address through the Admin panel, `DEPOSIT_ADDRESS_TRC20` may be omitted until then.
+If this is an existing CKXchange database, keep its original `BANK_ENCRYPTION_KEY` and `SESSION_SECRET` exactly. Add a new dedicated `ADMIN_MFA_ENCRYPTION_KEY` generated with `openssl rand -hex 32`; set the same value in local `.env` and Vercel for every environment connected to this same database. Enrolled authenticator seeds cannot be decrypted after that dedicated key is lost or changed. If the admin will configure the receiving address through the Admin panel, `DEPOSIT_ADDRESS_TRC20` may be omitted until then.
 
 ## 4. Deploy and provision the first admin
 
 Deploy from Vercel after adding the variables. A normal-user/admin account created on your laptop is **not** automatically created in the production database.
+
+Before deploying v2.5.0, add `ADMIN_MFA_ENCRYPTION_KEY` to Vercel and local `.env`. Generate it once with `openssl rand -hex 32`; store the same value in both places because both deployments share the same admin records. Do not paste it into Git or chat. The first admin sign-in after deployment will require authenticator enrollment.
 
 Once you've installed Node.js and linked the local project with Vercel CLI, run:
 
@@ -56,10 +59,16 @@ Open `https://your-project.vercel.app/api/health`. It should return JSON with `o
 
 ## Important
 
-Vercel serves `public/` files from its CDN, so the app's session-aware HTML is now in `views/index.html` and is included in the serverless function via `vercel.json`. Keep frontend assets in `public/`. `server.js` exports the Express app for Vercel and still runs normally with `npm start` locally. Rate-limit buckets and sessions are stored in MongoDB instead of process memory.
+Vercel serves `public/` files from its CDN, so the app's session-aware HTML is now in `views/index.html` and is included in the serverless function via `vercel.json`. Keep frontend assets in `public/`. `server.js` exports the Express app for Vercel and still runs normally with `npm start` locally. Rate-limit buckets and sessions are stored in MongoDB instead of process memory. Admin API access and admin notifications require TOTP authenticator MFA; verification lasts 12 hours.
 
 This app still performs **manual** deposit verification and payout completion. It does not independently verify blockchain confirmations or initiate real bank transfers. Do not accept real customer funds until appropriate provider integrations, security testing, reconciliation, monitoring, and legal/compliance review are completed.
 
 ## 6. Configure PWA browser push (optional)
 
 Run `node scripts/generate-vapid.js` from your local project folder and add its three VAPID values in Vercel. Keep the private key secret and stable; do not put it in public assets or commit it. Redeploy after adding variables. Browser push is opt-in: every administrator who should receive deposit alerts must enable it from their own account. The customer who owns a payout can separately enable push for their payout-success alert. In-app notifications work even when push is not configured.
+
+## 7. Database least privilege and security review
+
+The deployment should use a dedicated MongoDB application identity, not the Atlas project owner. For stronger ledger and audit immutability, use a custom role: the application needs its operational read/write permissions on users, banks, transactions, sessions, notifications, settings, rate limits, and push collections; on `ledger` and `audit_log`, restrict the runtime identity to `find`, `insert`, and `createIndex` only. Do not combine this role with database-wide `readWrite`, `update`, or `remove` permissions. Test the exact permissions against index initialization and use a separate temporary provisioning identity for admin bootstrap if necessary. Restrict Atlas Network Access and keep preview deployments pointed at a separate test database.
+
+After the release is deployed, run a read-only ledger reconciliation using `npm run audit:ledger` against the intended database. It does not write or repair records. Review all differences, especially accounts that may have historic opening balances predating the ledger. Before real customer funds are accepted, obtain an independent penetration test / vulnerability assessment using OWASP ASVS 5.0 as a baseline, a qualified Indian legal/compliance assessment of the USDT/INR model, and any required CERT-In-empanelled audit. See `SECURITY-HARDENING-V2.5.0.md`.

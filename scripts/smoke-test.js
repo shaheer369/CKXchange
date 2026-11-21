@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 const { MongoClient } = require('mongodb');
+const { totpCode } = require('../lib/admin-mfa');
 const net = require('node:net');
 const path = require('node:path');
 
@@ -18,6 +19,18 @@ if (!testUri) {
 }
 const dbName = `ckxchange_test_${process.pid}_${Date.now()}`;
 const testPassword = 'SmokeTestAdminPassword2026!';
+let adminTotpSecret = '';
+let adminLastTotpStep = -1;
+let adminReplayTested = false;
+async function nextAdminTotpCode() {
+  let step = Math.floor(Date.now() / 30000);
+  if (step <= adminLastTotpStep) {
+    await new Promise(resolve => setTimeout(resolve, ((adminLastTotpStep + 1) * 30000) - Date.now() + 80));
+    step = Math.floor(Date.now() / 30000);
+  }
+  adminLastTotpStep = step;
+  return totpCode(adminTotpSecret, step * 30000);
+}
 let child;
 let serverOutput = '';
 let mongoClient;
@@ -33,11 +46,12 @@ function setCookie(response, existing = '') {
   const cookies = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : [response.headers.get('set-cookie')].filter(Boolean);
   return cookies.map(cookie => cookie.split(';')[0]).find(cookie => cookie.startsWith('ckx.sid=')) || existing;
 }
-async function api(origin, route, { method = 'GET', cookie = '', csrf = '', body, redirect = 'manual' } = {}) {
+async function api(origin, route, { method = 'GET', cookie = '', csrf = '', body, redirect = 'manual', autoIdempotency = true } = {}) {
   const headers = { Accept: 'application/json' };
   if (cookie) headers.Cookie = cookie;
   if (csrf && !['GET', 'HEAD', 'OPTIONS'].includes(method)) headers['X-CSRF-Token'] = csrf;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (route === '/api/payouts' && method === 'POST' && autoIdempotency && body && typeof body === 'object' && !body.idempotencyKey) body = { ...body, idempotencyKey: crypto.randomUUID() };
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) headers.Origin = origin;
   const response = await fetch(`${origin}${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect });
   const text = await response.text();
@@ -52,7 +66,47 @@ async function login(origin, email, password) {
   const cookieHeaders = typeof result.response.headers.getSetCookie === 'function' ? result.response.headers.getSetCookie().join('; ') : (result.response.headers.get('set-cookie') || '');
   assert.match(cookieHeaders, /max-age=864000/i, 'login session cookie must use a rolling 10-day lifetime');
   assert.equal((await api(origin, '/api/auth/me', { cookie: result.cookie })).response.status, 200, 'login session should be persisted before the login response completes');
-  return { cookie: result.cookie, csrf: result.data.csrfToken, user: result.data.user };
+  let csrfToken = result.data.csrfToken;
+  let user = result.data.user;
+  if (user.role === 'admin') {
+    assert.equal(result.data.adminMfaRequired, true, 'admin login must always require authenticator MFA');
+    const blockedBeforeMfa = await api(origin, '/api/admin/overview', { cookie: result.cookie });
+    assert.equal(blockedBeforeMfa.response.status, 403, 'admin API must remain blocked before second-factor verification');
+    assert.equal(blockedBeforeMfa.data.code, 'ADMIN_MFA_REQUIRED');
+    let usedCode;
+    if (!adminTotpSecret) {
+      const enroll = await api(origin, '/api/admin/security/mfa/enroll', {
+        method: 'POST', cookie: result.cookie, csrf: csrfToken, body: { currentPassword: password }
+      });
+      assert.equal(enroll.response.status, 200, `admin MFA enrollment should start: ${JSON.stringify(enroll.data)}`);
+      adminTotpSecret = enroll.data.secret;
+      usedCode = await nextAdminTotpCode();
+      const confirm = await api(origin, '/api/admin/security/mfa/confirm-enrollment', {
+        method: 'POST', cookie: result.cookie, csrf: csrfToken, body: { code: usedCode }
+      });
+      assert.equal(confirm.response.status, 200, `admin MFA enrollment should be confirmed: ${JSON.stringify(confirm.data)}`);
+      csrfToken = confirm.data.csrfToken;
+      user = confirm.data.user;
+    } else {
+      usedCode = await nextAdminTotpCode();
+      const verify = await api(origin, '/api/admin/security/mfa/verify', {
+        method: 'POST', cookie: result.cookie, csrf: csrfToken, body: { code: usedCode }
+      });
+      assert.equal(verify.response.status, 200, `admin MFA challenge should succeed: ${JSON.stringify(verify.data)}`);
+      csrfToken = verify.data.csrfToken;
+      user = verify.data.user;
+    }
+    if (!adminReplayTested) {
+      const rejectedReplay = await api(origin, '/api/admin/security/mfa/verify', {
+        method: 'POST', cookie: result.cookie, csrf: csrfToken, body: { code: usedCode }
+      });
+      assert.equal(rejectedReplay.response.status, 409, 'an authenticator code must not be accepted twice');
+      adminReplayTested = true;
+    }
+    const unlocked = await api(origin, '/api/admin/overview', { cookie: result.cookie });
+    assert.equal(unlocked.response.status, 200, 'admin API should work after a valid second factor');
+  }
+  return { cookie: result.cookie, csrf: csrfToken, user };
 }
 async function waitForStart(proc, origin) {
   const started = Date.now();
@@ -72,6 +126,7 @@ async function waitForStart(proc, origin) {
     ...process.env, NODE_ENV: 'test', PORT: String(port), APP_ORIGIN: origin,
     SESSION_SECRET: 'smoke-test-session-secret-0123456789-abcdef',
     BANK_ENCRYPTION_KEY: '0123456789abcdef'.repeat(4),
+    ADMIN_MFA_ENCRYPTION_KEY: 'fedcba9876543210'.repeat(4),
     DEPOSIT_ADDRESS_TRC20: '', MONGODB_URI: testUri, MONGODB_DB: dbName
   };
   child = spawn(node, ['server.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -232,6 +287,8 @@ async function waitForStart(proc, origin) {
   assert.equal(tooSmallPayout.response.status, 400, 'INR withdrawals below ₹1,000 must be rejected by the server');
   const tooLargePayout = await api(origin, '/api/payouts', { method: 'POST', cookie: customer.cookie, csrf: customer.csrf, body: { bankId: 'BNK-SMOKE-001', amountInr: 1200 } });
   assert.equal(tooLargePayout.response.status, 409, 'payout exceeding available balance must be rejected');
+  const missingPayoutKey = await api(origin, '/api/payouts', { method: 'POST', cookie: customer.cookie, csrf: customer.csrf, body: { bankId: 'BNK-SMOKE-001', amountInr: 1000 }, autoIdempotency: false });
+  assert.equal(missingPayoutKey.response.status, 400, 'payouts must require a stable idempotency key');
 
   // A rejected minimum-size request releases its reserved funds for a later payout.
   const rejected = await api(origin, '/api/payouts', { method: 'POST', cookie: customer.cookie, csrf: customer.csrf, body: { bankId: 'BNK-SMOKE-001', amountInr: 1000 } });
@@ -242,8 +299,13 @@ async function waitForStart(proc, origin) {
   assert.equal(state.data.user.availableUsdt, 10, 'rejecting a payout must return reserved funds');
   assert.equal(state.data.user.reservedUsdt, 0, 'rejected payout must not keep reserved funds');
 
-  const payout = await api(origin, '/api/payouts', { method: 'POST', cookie: customer.cookie, csrf: customer.csrf, body: { bankId: 'BNK-SMOKE-001', amountInr: 1000 } });
+  const stablePayoutKey = crypto.randomUUID();
+  const stablePayoutBody = { bankId: 'BNK-SMOKE-001', amountInr: 1000, idempotencyKey: stablePayoutKey };
+  const payout = await api(origin, '/api/payouts', { method: 'POST', cookie: customer.cookie, csrf: customer.csrf, body: stablePayoutBody });
   assert.equal(payout.response.status, 201, `payout request failed: ${JSON.stringify(payout.data)}`);
+  const payoutRetry = await api(origin, '/api/payouts', { method: 'POST', cookie: customer.cookie, csrf: customer.csrf, body: stablePayoutBody });
+  assert.equal(payoutRetry.response.status, 200, 'retrying the same payout request key must return the original request');
+  assert.equal(payoutRetry.data.transaction.id, payout.data.transaction.id, 'idempotent retry must not create a second payout');
   const customerReceipt = await api(origin, `/api/payouts/${encodeURIComponent(payout.data.transaction.id)}/receipt`, { cookie: customer.cookie });
   assert.equal(customerReceipt.response.status, 200, 'payout owner should be able to retrieve the payout receipt');
   assert.equal(customerReceipt.data.transaction.account, expectedFullAccount, 'owner-scoped payout receipt should include the full account number');
@@ -255,6 +317,17 @@ async function waitForStart(proc, origin) {
   assert.equal((await api(origin, `/api/admin/payouts/${payout.data.transaction.id}/approve`, { method: 'POST', cookie: customer.cookie, csrf: customer.csrf, body: {} })).response.status, 403, 'normal users cannot approve payouts');
   assert.equal((await api(origin, `/api/admin/payouts/${payout.data.transaction.id}/approve`, { method: 'POST', cookie: admin.cookie, csrf: admin.csrf, body: {} })).response.status, 200);
   assert.equal((await api(origin, `/api/admin/payouts/${payout.data.transaction.id}/complete`, { method: 'POST', cookie: admin.cookie, csrf: admin.csrf, body: { bankReference: '' } })).response.status, 400, 'successful payout requires reference');
+  // Simulate a corrupt reserve in the disposable test DB. Completion must fail
+  // and the transaction status must remain Processing until the reserve is repaired.
+  const storedPayout = await testDb.collection('transactions').findOne({ _id: payout.data.transaction.id, type: 'payout' });
+  const storedOwner = await testDb.collection('users').findOne({ _id: customer.data.user.id }, { projection: { reserved_usdt_micro: 1 } });
+  const originalReservedMicro = storedOwner.reserved_usdt_micro;
+  await testDb.collection('users').updateOne({ _id: customer.data.user.id }, { $set: { reserved_usdt_micro: 0 } });
+  const reserveMismatch = await api(origin, `/api/admin/payouts/${payout.data.transaction.id}/complete`, { method: 'POST', cookie: admin.cookie, csrf: admin.csrf, body: { bankReference: 'SMOKE-BANK-REF-123' } });
+  assert.equal(reserveMismatch.response.status, 409, 'payout completion must reject a missing reserve');
+  const stillProcessing = await testDb.collection('transactions').findOne({ _id: payout.data.transaction.id }, { projection: { status: 1 } });
+  assert.equal(stillProcessing.status, 'processing', 'reserve mismatch must roll back the payout status transition');
+  await testDb.collection('users').updateOne({ _id: customer.data.user.id }, { $set: { reserved_usdt_micro: originalReservedMicro } });
   assert.equal((await api(origin, `/api/admin/payouts/${payout.data.transaction.id}/complete`, { method: 'POST', cookie: admin.cookie, csrf: admin.csrf, body: { bankReference: 'SMOKE-BANK-REF-123' } })).response.status, 200);
   assert.equal((await api(origin, `/api/admin/payouts/${payout.data.transaction.id}/complete`, { method: 'POST', cookie: admin.cookie, csrf: admin.csrf, body: { bankReference: 'SMOKE-BANK-REF-123' } })).response.status, 409, 'payout must not complete twice');
   const payoutAuditResponse = await api(origin, `/api/admin/audit?q=${encodeURIComponent(payout.data.transaction.id)}`, { cookie: admin.cookie });
