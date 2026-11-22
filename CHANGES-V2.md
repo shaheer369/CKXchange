@@ -1,3 +1,17 @@
+# CKXchange v2.5.2
+
+## Theme-aware mobile navigation
+- Updated the animated bottom navigation to follow the active Light/Dark appearance setting.
+- In dark mode, the navigation uses the dark app surface, subtle border and shadow, muted inactive icons, and a translucent violet active pill matching the dark sidebar palette.
+- In light mode, it uses a translucent white surface, soft lavender border/shadow, muted lavender-gray inactive icons, and a purple gradient active pill matching the light sidebar selection.
+- Preserved existing navigation destinations, active-label expansion, sliding animation, and reduced-motion support.
+- Bumped app/static asset versions and service-worker cache to v2.5.2.
+
+## Checks
+- Added a static regression check to ensure the navigation colors are driven by the selected theme tokens.
+
+---
+
 # CKXchange v2.5.1
 
 ## Mobile navigation and amount display
