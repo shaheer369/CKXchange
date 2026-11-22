@@ -6,13 +6,13 @@
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <meta content="#f6f2ff" name="theme-color"/>
 <link rel="manifest" href="/manifest.webmanifest"/>
-<link rel="icon" type="image/png" href="/icons/ckx-logo-192.png?v=2.5.0"/>
-<link rel="apple-touch-icon" href="/icons/ckx-logo-192.png?v=2.5.0"/>
+<link rel="icon" type="image/png" href="/icons/ckx-logo-192.png?v=2.5.1"/>
+<link rel="apple-touch-icon" href="/icons/ckx-logo-192.png?v=2.5.1"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
 <meta name="apple-mobile-web-app-title" content="CKXchange"/>
 <title>CKXchange — USDT to INR</title>
-<script src="/theme-init.js?v=2.5.0"></script>
+<script src="/theme-init.js?v=2.5.1"></script>
 <style>
     :root {
       color-scheme: dark;
@@ -332,11 +332,15 @@
       .stat-card { padding: 15px; }
       .stat-card:last-child { grid-column: span 2; }
       .stat-value { margin-top: 12px; }
-      .mobile-bottom { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); position: fixed; z-index: 100; bottom: 0; left: 0; right: 0; padding: 9px 10px calc(9px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(255,255,255,.09); background: rgba(12,14,23,.91); backdrop-filter: blur(22px); }
-      .mobile-nav-button { display: flex; flex-direction: column; align-items: center; gap: 5px; border: 0; background: transparent; color: #79819d; padding: 3px 2px; font-size: 9px; font-weight: 600; }
-      .mobile-nav-button svg { width: 20px; height: 20px; }
-      .mobile-nav-button.active { color: #b8a4ff; }
-      .mobile-nav-button.active svg { filter: drop-shadow(0 0 5px rgba(139,92,246,.4)); }
+      .mobile-bottom { display: flex; align-items: center; gap: 2px; position: fixed; z-index: 100; left: 50%; right: auto; bottom: calc(10px + env(safe-area-inset-bottom)); width: min(420px, calc(100vw - 20px)); padding: 6px 7px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: #050505; box-shadow: 0 12px 32px rgba(0,0,0,.36); backdrop-filter: blur(18px); transform: translateX(-50%); isolation: isolate; }
+      .mobile-bottom::before { content: ""; position: absolute; z-index: 0; top: 6px; bottom: 6px; left: var(--nav-indicator-left, 6px); width: var(--nav-indicator-width, 0px); border-radius: 999px; background: #fff; box-shadow: 0 2px 9px rgba(255,255,255,.16); transition: left .34s cubic-bezier(.2,.8,.2,1), width .24s ease; pointer-events: none; }
+      .mobile-nav-button { position: relative; z-index: 1; display: flex; flex: 1 1 0; min-width: 0; min-height: 42px; justify-content: center; align-items: center; gap: 0; border: 0; border-radius: 999px; background: transparent; color: #a5a5a5; padding: 0 2px; font-size: 9px; line-height: 1; font-weight: 650; white-space: nowrap; transition: color .22s ease, transform .22s ease, gap .22s ease; -webkit-tap-highlight-color: transparent; }
+      .mobile-nav-button:active { transform: scale(.94); }
+      .mobile-nav-button svg { width: 17px; height: 17px; flex: 0 0 17px; transition: transform .22s ease; }
+      .mobile-nav-button.active { color: #111; gap: 4px; }
+      .mobile-nav-button.active svg { filter: none; transform: scale(1.02); }
+      .mobile-nav-label { display: inline-block; max-width: 0; overflow: hidden; opacity: 0; transform: translateX(-3px); transition: max-width .28s ease, opacity .2s ease, transform .28s ease; }
+      .mobile-nav-button.active .mobile-nav-label { max-width: 64px; opacity: 1; transform: translateX(0); }
       .toast-region { right: 12px; bottom: calc(75px + env(safe-area-inset-bottom)); }
       .modal-backdrop { padding: 12px; align-items: flex-end; }
       .receipt-modal, .payout-review-modal { border-radius: 24px 24px 18px 18px; max-height: calc(94dvh - env(safe-area-inset-bottom)); }
@@ -428,7 +432,6 @@
     .status-processing { color:#8ebfff; background:rgba(114,183,255,.09); }
     .status-success { color:var(--green); background:rgba(97,230,170,.08); }
     .status-rejected,.status-failed { color:#ff9aaa; background:rgba(255,119,146,.08); }
-    .mobile-bottom.admin-view { grid-template-columns:repeat(5,minmax(0,1fr)); }
     @media (max-width:760px) { .auth-card { padding:23px 20px; } .admin-table { min-width:760px; } }
 
     .admin-address-box { display:flex; align-items:flex-start; gap:8px; padding:11px; border:1px solid var(--line-strong); border-radius:12px; background:#0d101a; }
@@ -637,10 +640,6 @@
     html[data-theme="light"] .notification-item-body { color: #625c77; }
     html[data-theme="light"] .notification-item-body { color: #625c77; }
     html[data-theme="light"] .notification-action { background: rgba(255,255,255,.78); color: #694bb1; }
-    html[data-theme="light"] .mobile-bottom { background: rgba(255,255,255,.93); border-top-color: rgba(91,75,135,.16); box-shadow: 0 -8px 26px rgba(91,72,142,.08); }
-    html[data-theme="light"] .mobile-nav-button { color: #817b97; }
-    html[data-theme="light"] .mobile-nav-button.active { color: #7954d2; }
-    html[data-theme="light"] .mobile-nav-button.active svg { filter: drop-shadow(0 0 4px rgba(139,92,246,.2)); }
     html[data-theme="light"] .table-main { color: #211c38; }
     html[data-theme="light"] .admin-table { color: #302a47; }
     html[data-theme="light"] .admin-table th { color: #625a78; background: #f3effb; }
@@ -796,7 +795,7 @@
 <body class="auth-pending auth-restoring">
 <section class="blocked-account-screen" id="blockedAccountScreen" hidden aria-labelledby="blockedAccountTitle">
   <div class="blocked-account-card">
-    <div class="blocked-account-logo"><img src="/icons/ckx-logo-192.png?v=2.5.0" alt="CKXchange" /></div>
+    <div class="blocked-account-logo"><img src="/icons/ckx-logo-192.png?v=2.5.1" alt="CKXchange" /></div>
     <span class="blocked-account-badge">ACCOUNT BLOCKED</span>
     <h1 id="blockedAccountTitle">Your account is blocked</h1>
     <p>Access to CKXchange has been temporarily restricted by an administrator. You cannot submit deposits, request payouts, manage your account, or perform other app actions while this restriction is active.</p>
@@ -807,7 +806,7 @@
 </section>
 <div class="auth-overlay" id="authOverlay">
 <section aria-labelledby="authTitle" class="auth-card">
-<div class="auth-brand"><div class="brand-mark"><img src="/icons/icon-192.png?v=2.5.0" alt="" /></div><div><div class="brand-name">CKXchange</div><div class="brand-sub">USDT · INR PLATFORM</div></div></div>
+<div class="auth-brand"><div class="brand-mark"><img src="/icons/icon-192.png?v=2.5.1" alt="" /></div><div><div class="brand-name">CKXchange</div><div class="brand-sub">USDT · INR PLATFORM</div></div></div>
 <h1 class="auth-title" id="authTitle">Restoring your session…</h1><p class="auth-copy" id="authCopy">Checking your saved sign-in securely. Please wait a moment.</p>
 <button class="primary-btn full auth-retry-button" hidden id="authRetryButton" type="button">Retry connection</button>
 <div class="auth-tabs" id="authTabs"><button class="auth-tab active" data-auth-mode="login" type="button">Sign in</button><button class="auth-tab" data-auth-mode="register" type="button">Create account</button></div>
@@ -832,7 +831,7 @@
 <div class="app-shell">
 <aside aria-label="Main navigation" class="sidebar">
 <div class="brand">
-<div aria-hidden="true" class="brand-mark"><img src="/icons/icon-192.png?v=2.5.0" alt="" /></div>
+<div aria-hidden="true" class="brand-mark"><img src="/icons/icon-192.png?v=2.5.1" alt="" /></div>
 <div><div class="brand-name">CKX<span style="color:#a895ff">change</span></div><div class="brand-sub">Move value forward</div></div>
 </div>
 <div class="nav-label">WORKSPACE</div>
@@ -856,7 +855,7 @@
 <div class="offline-banner" id="offlineBanner" role="status" hidden>Connection lost. You can view this screen, but balances and financial actions require a live connection.</div>
 <header class="topbar">
 <div class="topbar-left"><div class="title-stack">
-<div class="mobile-brand"><div class="brand-mark"><img src="/icons/icon-192.png?v=2.5.0" alt="" /></div><div class="brand-name">CKX<span style="color:#a895ff">change</span></div></div>
+<div class="mobile-brand"><div class="brand-mark"><img src="/icons/icon-192.png?v=2.5.1" alt="" /></div><div class="brand-name">CKX<span style="color:#a895ff">change</span></div></div>
 <div class="eyebrow" id="pageEyebrow">YOUR FINANCIAL OVERVIEW</div><h1 class="page-title" id="pageTitle">Good afternoon 👋</h1><div class="page-subtitle" id="pageSubtitle">Your wallet, your value — all in one place.</div>
 </div></div>
 <div class="top-actions"><div class="demo-chip" title="Test environment: no automated blockchain or bank transfer is enabled."><span class="demo-dot"></span> TEST MODE</div><button aria-label="Open notifications" class="notification-bell" id="notificationBell" title="Notifications"><svg fill="none" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg><span class="notification-count" id="notificationBellCount" hidden>0</span></button><button aria-label="Help" class="icon-button" id="helpButton" title="About CKXchange"><svg fill="none" viewbox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"></circle><path d="M9.7 9a2.4 2.4 0 1 1 4 1.8c-1.1.8-1.7 1.2-1.7 2.7M12 17h.01" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"></path></svg></button></div>
@@ -1072,7 +1071,7 @@
   <section class="page-panel profile-section" aria-labelledby="profileAppHeading">
     <div class="profile-section-heading"><span class="settings-icon"><svg viewBox="0 0 24 24" fill="none"><rect x="5" y="2.8" width="14" height="18.4" rx="2.5" stroke="currentColor" stroke-width="1.7"/><path d="M10 18h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span><h2 class="section-title" id="profileAppHeading">App Settings</h2></div>
     <div class="settings-list profile-settings-list">
-      <div class="settings-row"><div class="settings-content"><div class="settings-name">Application version</div></div><div class="settings-value">v2.5.0</div></div>
+      <div class="settings-row"><div class="settings-content"><div class="settings-name">Application version</div></div><div class="settings-value">v2.5.1</div></div>
       <div class="settings-row" id="pwaInstallRow" hidden><div class="settings-content"><div class="settings-name">Install CKXchange</div><div class="settings-desc">Add the app to your device for quick access.</div></div><button class="secondary-btn" id="pwaInstallButton" type="button">Install app</button></div>
     </div>
   </section>
@@ -1108,12 +1107,12 @@
 </main>
 </div>
 <nav aria-label="Mobile navigation" class="mobile-bottom" id="mobile-bottom">
-<button class="mobile-nav-button active" data-page="home"><svg fill="none" viewbox="0 0 24 24"><rect height="7" rx="2" stroke="currentColor" stroke-width="1.7" width="7" x="3.5" y="3.5"></rect><rect height="7" rx="2" stroke="currentColor" stroke-width="1.7" width="7" x="13.5" y="3.5"></rect><rect height="7" rx="2" stroke="currentColor" stroke-width="1.7" width="7" x="3.5" y="13.5"></rect><rect height="7" rx="2" stroke="currentColor" stroke-width="1.7" width="7" x="13.5" y="13.5"></rect></svg>Home</button>
-<button class="mobile-nav-button" data-page="send"><svg fill="none" viewbox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>Send</button>
-<button class="mobile-nav-button" data-page="history"><svg fill="none" viewbox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.2-5.7L3.5 8.5" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"></path><path d="M3.5 4.5v4h4M12 7.5V12l3 2" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>History</button>
-<button class="mobile-nav-button" data-page="profile"><svg fill="none" viewbox="0 0 24 24"><circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.7"></circle><path d="M5 20c.5-3.2 3.3-5 7-5s6.5 1.8 7 5" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"></path></svg>Profile</button>
+<button class="mobile-nav-button active" data-page="home"><svg fill="none" viewbox="0 0 24 24"><rect height="7" rx="2" stroke="currentColor" stroke-width="1.7" width="7" x="3.5" y="3.5"></rect><rect height="7" rx="2" stroke="currentColor" stroke-width="1.7" width="7" x="13.5" y="3.5"></rect><rect height="7" rx="2" stroke="currentColor" stroke-width="1.7" width="7" x="3.5" y="13.5"></rect><rect height="7" rx="2" stroke="currentColor" stroke-width="1.7" width="7" x="13.5" y="13.5"></rect></svg><span class="mobile-nav-label">Home</span></button>
+<button class="mobile-nav-button" data-page="send"><svg fill="none" viewbox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg><span class="mobile-nav-label">Send</span></button>
+<button class="mobile-nav-button" data-page="history"><svg fill="none" viewbox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.2-5.7L3.5 8.5" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"></path><path d="M3.5 4.5v4h4M12 7.5V12l3 2" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg><span class="mobile-nav-label">History</span></button>
+<button class="mobile-nav-button" data-page="profile"><svg fill="none" viewbox="0 0 24 24"><circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.7"></circle><path d="M5 20c.5-3.2 3.3-5 7-5s6.5 1.8 7 5" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"></path></svg><span class="mobile-nav-label">Profile</span></button>
 <!-- CKX_ADMIN_UI_START -->
-<button class="mobile-nav-button" data-page="admin" hidden="" id="adminMobileNav"><svg fill="none" viewbox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.7 3 7.4 7.5 9.5 4.5-2.1 7.5-4.8 7.5-9.5V6L12 3Z" stroke="currentColor" stroke-width="1.7"></path></svg>Admin</button>
+<button class="mobile-nav-button" data-page="admin" hidden="" id="adminMobileNav"><svg fill="none" viewbox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.7 3 7.4 7.5 9.5 4.5-2.1 7.5-4.8 7.5-9.5V6L12 3Z" stroke="currentColor" stroke-width="1.7"></path></svg><span class="mobile-nav-label">Admin</span></button>
 <!-- CKX_ADMIN_UI_END -->
 </nav>
 <div aria-atomic="false" aria-live="polite" class="toast-region" id="toastRegion"></div>
@@ -1130,5 +1129,5 @@
 <div class="receipt-actions"><button class="primary-btn full" id="downloadReceipt"><svg fill="none" viewbox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>Download receipt (PNG image)</button><button class="secondary-btn full" id="receiptDone">Done</button></div>
 </section>
 </div>
-<script defer="True" src="/app.js?v=2.5.0"></script></body>
+<script defer="True" src="/app.js?v=2.5.1"></script></body>
 </html>

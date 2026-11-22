@@ -1,3 +1,16 @@
+# CKXchange v2.5.1
+
+## Mobile navigation and amount display
+- Reworked the mobile bottom navigation into a compact, centered black capsule inspired by the supplied reference. Existing destinations and role-based Admin visibility are preserved.
+- Added a sliding white active-item indicator, with the active destination label expanding beside its icon. Inactive destinations remain icon-only.
+- Added smooth movement and label transitions, with reduced-motion preferences still respected. The desktop sidebar and the rest of the page layout are unchanged.
+- Removed the duplicate dollar prefix from admin USDT deposit summary/details and payout reserve amounts. The formatter remains the single source of the currency symbol.
+
+## Checks
+- Added static regression checks for the animated mobile navigation and duplicate-dollar formatting.
+
+---
+
 # CKXchange v2.5.0
 
 ## Backend and financial security hardening

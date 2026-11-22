@@ -287,6 +287,16 @@
     if (pollHandle) clearInterval(pollHandle);
     pollHandle = null;
   }
+  function updateMobileNavIndicator() {
+    const nav = $('mobile-bottom');
+    if (!nav || nav.hidden || window.innerWidth > 760) return;
+    const active = nav.querySelector('.mobile-nav-button.active:not([hidden])');
+    if (!active) return;
+    const navRect = nav.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    nav.style.setProperty('--nav-indicator-left', `${Math.round(activeRect.left - navRect.left - nav.clientLeft)}px`);
+    nav.style.setProperty('--nav-indicator-width', `${Math.round(activeRect.width)}px`);
+  }
   function showApplication() {
     const appShell = document.querySelector('.app-shell'); if (appShell) appShell.hidden = false;
     const mobileNav = document.querySelector('.mobile-bottom'); if (mobileNav) mobileNav.hidden = false;
@@ -296,8 +306,7 @@
     const admin = state.user?.role === 'admin';
     const desktopAdminNav = $('adminNav'); if (desktopAdminNav) desktopAdminNav.hidden = !admin;
     const mobileAdminNav = $('adminMobileNav'); if (mobileAdminNav) mobileAdminNav.hidden = !admin;
-    $('mobile-bottom')?.classList.toggle('admin-view', admin);
-    const mobile = document.querySelector('.mobile-bottom'); if (mobile) mobile.classList.toggle('admin-view', admin);
+    updateMobileNavIndicator();
     $('profileMemberName').textContent = state.user?.name || 'CKXchange member';
     $('profileMemberEmail').textContent = state.user?.email || '';
     const profileId = $('profileMemberId'); if (profileId) profileId.textContent = state.user?.id || '—';
@@ -701,6 +710,9 @@
     document.querySelectorAll('.page').forEach(el => el.classList.toggle('active', el.id === `page-${page}`));
     const activeNavPage = page === 'password' ? 'profile' : page;
     document.querySelectorAll('[data-page]').forEach(el => el.classList.toggle('active', el.dataset.page === activeNavPage));
+    const mobileNavPage = ['banks', 'addbank', 'password', 'notifications'].includes(page) ? 'profile' : (page === 'recharge' ? 'home' : activeNavPage);
+    document.querySelectorAll('#mobile-bottom [data-page]').forEach(el => el.classList.toggle('active', el.dataset.page === mobileNavPage));
+    updateMobileNavIndicator();
     if (page === 'admin') {
       const route = isAdminPath() ? adminSubPageFromPath() : 'overview';
       setAdminSubPage(route, { historyMode: push ? 'replace' : 'none' });
@@ -758,7 +770,7 @@
     return `<article class="admin-request-card admin-deposit-request${expanded ? ' is-expanded' : ''}">
       <button class="admin-request-summary" type="button" data-toggle-admin-request="${safe(key)}" aria-expanded="${expanded}" aria-controls="admin-request-details-${safe(t.id)}">
         <span class="admin-request-summary-top"><strong class="admin-request-user">${safe(t.userName || 'Unknown user')}</strong>${statusBadge(t.status)}</span>
-        ${adminRequestSummaryLine('Amount', `<span class="admin-request-amount-usdt">$${safe(fmtUsdt(requested, 6))} USDT</span>`)}
+        ${adminRequestSummaryLine('Amount', `<span class="admin-request-amount-usdt">${safe(fmtUsdt(requested, 6))} USDT</span>`)}
         ${adminRequestSummaryLine('Date', safe(dateText(t.timestamp)))}
         <span class="admin-request-summary-bottom"><code>DEP ID · ${safe(t.id)}</code><span class="admin-request-expand-label">${expanded ? 'Hide details' : 'View details'} ${adminRequestChevron()}</span></span>
       </button>
@@ -766,7 +778,7 @@
         <div class="admin-request-fields">
           ${adminRequestField('User', safe(t.userName || 'Unknown user'))}
           ${adminRequestField('Transaction hash', `<code class="admin-request-code" title="${safe(hash)}">${safe(hash)}</code>`, t.txHash || '', 'hash')}
-          ${adminRequestField('Requested amount', `$${safe(fmtUsdt(requested, 6))} USDT`)}
+          ${adminRequestField('Requested amount', `${safe(fmtUsdt(requested, 6))} USDT`)}
           ${adminRequestField('Created time', safe(dateText(t.timestamp)))}
           ${adminRequestField('DEP ID', `<code>${safe(t.id)}</code>`)}
         </div>${actions}
@@ -775,7 +787,7 @@
   }
   function renderAdminPayoutRequest(t) {
     const actionButtons = `${t.status === 'pending' ? `<button class="primary-btn" data-admin-action="payout-approve" data-id="${safe(t.id)}">Approve</button>` : ''}${t.status === 'processing' ? `<button class="primary-btn" data-admin-action="payout-complete" data-id="${safe(t.id)}">Mark successful</button><button class="secondary-btn" data-admin-action="payout-fail" data-id="${safe(t.id)}">Mark failed</button>` : ''}<button class="danger-btn" data-admin-action="payout-reject" data-id="${safe(t.id)}">Reject</button>`;
-    const amountValue = `<span>${safe(money(t.amount))}</span><small>$${safe(fmtUsdt(t.usdt, 6))} USDT reserved</small>`;
+    const amountValue = `<span>${safe(money(t.amount))}</span><small>${safe(fmtUsdt(t.usdt, 6))} USDT reserved</small>`;
     const account = String(t.account || masked(t.last4));
     const key = `payout:${t.id}`;
     const expanded = expandedAdminRequestKey === key;
@@ -1696,6 +1708,7 @@
   $('closeReceipt').addEventListener('click',closeReceipt); $('receiptDone').addEventListener('click',closeReceipt);
   $('receiptModal').addEventListener('click',event=>{if(event.target===$('receiptModal'))closeReceipt();});
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&$('receiptModal').classList.contains('open'))closeReceipt();if(event.key==='Escape'&&$('payoutReviewModal').classList.contains('open'))closePayoutReview();});
+  window.addEventListener('resize', updateMobileNavIndicator, { passive: true });
   window.addEventListener('popstate',()=>{
     if(isAdminPath()) {
       if(state.user?.role==='admin') go('admin',false);
