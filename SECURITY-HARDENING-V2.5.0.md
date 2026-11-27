@@ -29,7 +29,7 @@ This is a source review of the supplied project archive, not evidence that every
 - TOTP seeds are encrypted with AES-256-GCM using a dedicated `ADMIN_MFA_ENCRYPTION_KEY`; this is separate from the bank-account encryption key.
 - Accepted TOTP time steps are written atomically, so a code cannot be replayed across sessions.
 - MFA attempts are rate-limited by administrator identity in MongoDB across serverless instances, in addition to the existing IP/account login throttling.
-- Admin verification expires after 12 hours even though the underlying rolling login session can remain for up to 10 days.
+- Admin MFA verification now matches the ten-day rolling login session window in release 2.5.3.
 - Administrator password changes require at least 14 characters and invalidate other sessions.
 
 ### Transaction and ledger integrity

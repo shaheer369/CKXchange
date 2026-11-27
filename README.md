@@ -305,14 +305,14 @@ The full account number on a payout slip is returned by a dedicated no-cache end
 - Removed duplicate literal plus signs from the Add bank buttons while keeping the SVG plus icon.
 - Updated IFSC help copy to explain automatic bank/branch lookup without naming a provider.
 - Added admin payout-queue search by exact full account number or last four digits.
-- Added a MAX button that fills the payout amount with the smaller of the available INR value and the ₹100,000 per-request cap; rounding ensures the amount does not overrun available micro-USDT.
-- Enforced the ₹100,000 maximum in the server payout endpoint as well as the client form.
+- Added a MAX button that fills the payout amount with the smaller of the available INR value and the ₹200,000 per-request cap; rounding ensures the amount does not overrun available micro-USDT.
+- Enforced the ₹200,000 maximum in the server payout endpoint as well as the client form.
 - Bumped PWA asset cache/version strings so installed apps fetch the updated UI.
 
 
 ## 8. Administrator authenticator MFA and payout protection
 
-All administrator accounts must enroll a TOTP authenticator on first sign-in. Use an authenticator app, store its recovery information securely, and keep `ADMIN_MFA_ENCRYPTION_KEY` backed up offline. The setup key is shown once during enrollment. MFA verification expires after 12 hours, and a time-based code cannot be reused. If the key is lost or rotated, the stored MFA seed cannot be decrypted; follow the documented break-glass recovery procedure in `SECURITY-HARDENING-V2.5.0.md`.
+All administrator accounts must enroll a TOTP authenticator on first sign-in. Use an authenticator app, store its recovery information securely, and keep `ADMIN_MFA_ENCRYPTION_KEY` backed up offline. The setup key is shown once during enrollment. MFA verification rolls with admin activity and expires after 10 days without activity, and a time-based code cannot be reused. If the key is lost or rotated, the stored MFA seed cannot be decrypted; follow the documented break-glass recovery procedure in `SECURITY-HARDENING-V2.5.0.md`.
 
 Payout API requests require a unique idempotency key. The current browser client generates one at review time and retains it for retries while that review remains open. A retry with the same key and same amount/bank returns the original payout instead of reserving funds again.
 

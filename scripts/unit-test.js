@@ -24,9 +24,11 @@ assert.equal(canDeleteWithDustBalance(-1, 0, 106), false, 'Negative balances mus
 assert.equal(toPaise(110.25), 11025);
 assert.equal(fromPaise(11025), 110.25);
 assert.equal(parseInrPaise('1,000.50'), 100050, 'INR parser should preserve paise and accept Western grouping');
-assert.equal(parseInrPaise('1,00,000.00'), 10000000, 'INR parser should accept Indian grouping at the configured max');
+assert.equal(parseInrPaise('1,00,000.00'), 10000000, 'INR parser should accept Indian grouping');
+assert.equal(parseInrPaise('2,00,000.00'), 20000000, 'INR parser should accept the new ₹200,000 payout maximum');
+assert.equal(parseInrPaise('2,00,000.01'), null, 'INR parser must reject amounts above the new payout maximum');
 assert.equal(parseInrPaise('1000.999'), null, 'INR parser must reject more than two decimal places');
-assert.equal(parseInrPaise('100001'), null, 'INR parser must reject values above the payout limit');
+assert.equal(parseInrPaise('200001'), null, 'INR parser must reject values above the new payout limit');
 assert.equal(parseInrPaise('₹1,000'), 100000, 'INR parser should accept the rupee prefix');
 assert.equal(safeEqual('abc', 'abc'), true);
 assert.equal(safeEqual('abc', 'abd'), false);

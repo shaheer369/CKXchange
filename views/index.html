@@ -6,13 +6,13 @@
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <meta content="#f6f2ff" name="theme-color"/>
 <link rel="manifest" href="/manifest.webmanifest"/>
-<link rel="icon" type="image/png" href="/icons/ckx-logo-192.png?v=2.5.2"/>
-<link rel="apple-touch-icon" href="/icons/ckx-logo-192.png?v=2.5.2"/>
+<link rel="icon" type="image/png" href="/icons/ckx-logo-192.png?v=2.5.4"/>
+<link rel="apple-touch-icon" href="/icons/ckx-logo-192.png?v=2.5.4"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
 <meta name="apple-mobile-web-app-title" content="CKXchange"/>
 <title>CKXchange — USDT to INR</title>
-<script src="/theme-init.js?v=2.5.2"></script>
+<script src="/theme-init.js?v=2.5.4"></script>
 <style>
     :root {
       color-scheme: dark;
@@ -80,8 +80,6 @@
     .icon-button { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 14px; background: rgba(255,255,255,.035); color: #c8cde0; border: 1px solid var(--line); transition: .2s; }
     .icon-button:hover { border-color: var(--line-strong); background: rgba(255,255,255,.07); }
     .icon-button svg { width: 18px; height: 18px; }
-    .demo-chip { border-radius: 11px; padding: 8px 11px; display: flex; align-items: center; gap: 7px; font-size: 10px; color: #f9dca0; background: rgba(242,188,80,.08); border: 1px solid rgba(242,188,80,.16); white-space: nowrap; }
-    .demo-dot { width: 6px; height: 6px; background: #f3be53; border-radius: 50%; box-shadow: 0 0 10px #f3be53; }
     .page { display: none; animation: fade-in .25s ease; }
     .page.active { display: block; }
     @keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
@@ -317,7 +315,6 @@
       .eyebrow { font-size: 9px; margin-bottom: 6px; }
       .top-actions { gap: 7px; }
       .top-actions .icon-button { display: none; }
-      .demo-chip { padding: 7px 8px; font-size: 9px; margin-top: 3px; }
       .dashboard-grid { grid-template-columns: 1fr; gap: 13px; }
       .balance-card { min-height: 232px; padding: 23px 21px 20px; border-radius: 23px; }
       .balance-main { margin-top: 26px; }
@@ -358,7 +355,7 @@
       .receipt-actions { padding: 0 20px 21px; }
       .receipt-amount { font-size: 31px; }
     }
-    @media (max-width: 380px) { .main { padding-inline: 12px; } .balance-amount { font-size: 34px; } .balance-card { padding: 20px 17px; } .quick-actions { gap: 8px; } .topbar { gap: 8px; } .demo-chip { letter-spacing: -.1px; } .stats-grid { gap: 8px; } .stat-card { padding: 12px; } }
+    @media (max-width: 380px) { .main { padding-inline: 12px; } .balance-amount { font-size: 34px; } .balance-card { padding: 20px 17px; } .quick-actions { gap: 8px; } .topbar { gap: 8px; } .stats-grid { gap: 8px; } .stat-card { padding: 12px; } }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 
     [hidden] { display: none !important; }
@@ -548,7 +545,6 @@
     html[data-theme="light"] .notification-bell { color: #51476f; background: rgba(255,255,255,.68); }
     html[data-theme="light"] .icon-button:hover,
     html[data-theme="light"] .notification-bell:hover { background: #fff; }
-    html[data-theme="light"] .demo-chip { color: #765018; background: rgba(255,218,142,.28); border-color: rgba(191,139,49,.22); }
     html[data-theme="light"] .balance-card {
       border-color: rgba(255,255,255,.84);
       background: linear-gradient(125deg,#d9cbff 0%,#e2eaff 53%,#dff4f5 100%);
@@ -809,7 +805,7 @@
 <body class="auth-pending auth-restoring">
 <section class="blocked-account-screen" id="blockedAccountScreen" hidden aria-labelledby="blockedAccountTitle">
   <div class="blocked-account-card">
-    <div class="blocked-account-logo"><img src="/icons/ckx-logo-192.png?v=2.5.2" alt="CKXchange" /></div>
+    <div class="blocked-account-logo"><img src="/icons/ckx-logo-192.png?v=2.5.4" alt="CKXchange" /></div>
     <span class="blocked-account-badge">ACCOUNT BLOCKED</span>
     <h1 id="blockedAccountTitle">Your account is blocked</h1>
     <p>Access to CKXchange has been temporarily restricted by an administrator. You cannot submit deposits, request payouts, manage your account, or perform other app actions while this restriction is active.</p>
@@ -820,7 +816,7 @@
 </section>
 <div class="auth-overlay" id="authOverlay">
 <section aria-labelledby="authTitle" class="auth-card">
-<div class="auth-brand"><div class="brand-mark"><img src="/icons/icon-192.png?v=2.5.2" alt="" /></div><div><div class="brand-name">CKXchange</div><div class="brand-sub">USDT · INR PLATFORM</div></div></div>
+<div class="auth-brand"><div class="brand-mark"><img src="/icons/icon-192.png?v=2.5.4" alt="" /></div><div><div class="brand-name">CKXchange</div><div class="brand-sub">USDT · INR PLATFORM</div></div></div>
 <h1 class="auth-title" id="authTitle">Restoring your session…</h1><p class="auth-copy" id="authCopy">Checking your saved sign-in securely. Please wait a moment.</p>
 <button class="primary-btn full auth-retry-button" hidden id="authRetryButton" type="button">Retry connection</button>
 <div class="auth-tabs" id="authTabs"><button class="auth-tab active" data-auth-mode="login" type="button">Sign in</button><button class="auth-tab" data-auth-mode="register" type="button">Create account</button></div>
@@ -845,7 +841,7 @@
 <div class="app-shell">
 <aside aria-label="Main navigation" class="sidebar">
 <div class="brand">
-<div aria-hidden="true" class="brand-mark"><img src="/icons/icon-192.png?v=2.5.2" alt="" /></div>
+<div aria-hidden="true" class="brand-mark"><img src="/icons/icon-192.png?v=2.5.4" alt="" /></div>
 <div><div class="brand-name">CKX<span style="color:#a895ff">change</span></div><div class="brand-sub">Move value forward</div></div>
 </div>
 <div class="nav-label">WORKSPACE</div>
@@ -869,10 +865,10 @@
 <div class="offline-banner" id="offlineBanner" role="status" hidden>Connection lost. You can view this screen, but balances and financial actions require a live connection.</div>
 <header class="topbar">
 <div class="topbar-left"><div class="title-stack">
-<div class="mobile-brand"><div class="brand-mark"><img src="/icons/icon-192.png?v=2.5.2" alt="" /></div><div class="brand-name">CKX<span style="color:#a895ff">change</span></div></div>
+<div class="mobile-brand"><div class="brand-mark"><img src="/icons/icon-192.png?v=2.5.4" alt="" /></div><div class="brand-name">CKX<span style="color:#a895ff">change</span></div></div>
 <div class="eyebrow" id="pageEyebrow">YOUR FINANCIAL OVERVIEW</div><h1 class="page-title" id="pageTitle">Good afternoon 👋</h1><div class="page-subtitle" id="pageSubtitle">Your wallet, your value — all in one place.</div>
 </div></div>
-<div class="top-actions"><div class="demo-chip" title="Test environment: no automated blockchain or bank transfer is enabled."><span class="demo-dot"></span> TEST MODE</div><button aria-label="Open notifications" class="notification-bell" id="notificationBell" title="Notifications"><svg fill="none" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg><span class="notification-count" id="notificationBellCount" hidden>0</span></button><button aria-label="Help" class="icon-button" id="helpButton" title="About CKXchange"><svg fill="none" viewbox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"></circle><path d="M9.7 9a2.4 2.4 0 1 1 4 1.8c-1.1.8-1.7 1.2-1.7 2.7M12 17h.01" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"></path></svg></button></div>
+<div class="top-actions"><button aria-label="Open notifications" class="notification-bell" id="notificationBell" title="Notifications"><svg fill="none" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"/></svg><span class="notification-count" id="notificationBellCount" hidden>0</span></button><button aria-label="Help" class="icon-button" id="helpButton" title="About CKXchange"><svg fill="none" viewbox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"></circle><path d="M9.7 9a2.4 2.4 0 1 1 4 1.8c-1.1.8-1.7 1.2-1.7 2.7M12 17h.01" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"></path></svg></button></div>
 </header>
 <section aria-label="Home dashboard" class="page active" id="page-home">
 <div class="dashboard-grid">
@@ -898,7 +894,7 @@
 </div>
 <form id="sendForm">
 <div class="field"><label for="sendBank">Pay to bank account</label><select id="sendBank" required=""><option value="">Select a saved bank</option></select></div>
-<div class="field"><div class="send-amount-label"><label for="sendAmount">Amount to send <span class="field-hint">Indian Rupees</span></label><button class="send-max-btn" id="sendMax" type="button">MAX</button></div><div class="input-wrap"><input class="input-with-icon" id="sendAmount" inputmode="decimal" max="100000" min="1000" placeholder="e.g. 5,000.00" required="" step="0.01" type="number"/><span class="input-suffix">INR ₹</span></div><div class="lookup-status" id="sendAmountStatus">Minimum withdrawal is ₹1,000; maximum is ₹100,000 per request.</div><div class="send-inline-estimate"><div><span class="send-inline-label">Remaining INR after payout</span><strong id="sendRemainingInr">—</strong></div></div></div>
+<div class="field"><div class="send-amount-label"><label for="sendAmount">Amount to send <span class="field-hint">Indian Rupees</span></label><button class="send-max-btn" id="sendMax" type="button">MAX</button></div><div class="input-wrap"><input class="input-with-icon" id="sendAmount" inputmode="decimal" max="200000" min="1000" placeholder="e.g. 5,000.00" required="" step="0.01" type="number"/><span class="input-suffix">INR ₹</span></div><div class="lookup-status" id="sendAmountStatus">Minimum withdrawal is ₹1,000; maximum is ₹200,000 per request.</div><div class="send-inline-estimate"><div><span class="send-inline-label">Remaining INR after payout</span><strong id="sendRemainingInr">—</strong></div></div></div>
 <div class="helper-box"><svg fill="none" viewbox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"></circle><path d="M12 11v5m0-8h.01" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"></path></svg><span>Payout requests remain pending until an authorized admin records a verified bank transfer.</span></div>
 <button class="primary-btn full" id="sendSubmit" type="submit"><svg fill="none" viewbox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>Review payout</button>
 </form>
@@ -1062,31 +1058,23 @@
     </form>
   </section>
 
-  <section class="page-panel profile-section" aria-labelledby="profileBanksHeading">
-    <div class="profile-section-heading"><span class="settings-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M3 9 12 4l9 5M5 10v8m4-8v8m6-8v8m4-8v8M3 20h18M2 9h20" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span><h2 class="section-title" id="profileBanksHeading">Bank Accounts</h2></div>
-    <div class="settings-row profile-action-row"><div class="settings-content"><div class="settings-name">Saved bank accounts</div><div class="settings-desc">Manage your linked payout destinations.</div></div><span class="profile-count" id="profileBanks">0</span><button class="secondary-btn" type="button" data-go="banks">Manage</button></div>
+  <section class="page-panel profile-section" aria-label="Saved bank accounts">
+    <div class="settings-row profile-action-row"><div class="settings-content"><div class="settings-name">Saved bank accounts</div></div><span class="profile-count" id="profileBanks">0</span><button class="secondary-btn" type="button" data-go="banks">Manage</button></div>
   </section>
 
-  <section class="page-panel profile-section" aria-labelledby="profileSecurityHeading">
-    <div class="profile-section-heading"><span class="settings-icon"><svg viewBox="0 0 24 24" fill="none"><rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span><h2 class="section-title" id="profileSecurityHeading">Security</h2></div>
-    <div class="settings-row profile-action-row"><div class="settings-content"><div class="settings-name">Password</div><div class="settings-desc">Keep your account protected with a strong password.</div></div><button class="secondary-btn" id="openChangePassword" type="button" data-go="password">Change</button></div>
+  <section class="page-panel profile-section" aria-label="Password">
+    <div class="settings-row profile-action-row"><div class="settings-content"><div class="settings-name">Password</div></div><button class="secondary-btn" id="openChangePassword" type="button" data-go="password">Change</button></div>
   </section>
 
-  <section class="page-panel profile-section" aria-labelledby="profileAppearanceHeading">
-    <div class="profile-section-heading"><span class="settings-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M20.5 15.2A8.6 8.6 0 0 1 8.8 3.5a8.8 8.8 0 1 0 11.7 11.7Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span><h2 class="section-title" id="profileAppearanceHeading">Appearance</h2></div>
-    <div class="settings-row theme-setting-row"><div class="settings-content"><div class="settings-name">App theme</div><div class="settings-desc" id="themeModeDescription">Light mode is enabled. You can switch to dark mode anytime.</div></div><button class="secondary-btn theme-toggle-button" id="themeModeToggle" type="button" aria-label="Switch to dark mode" aria-pressed="false"><span id="themeModeToggleLabel">Switch to dark mode</span></button></div>
-  </section>
-
-  <section class="page-panel profile-section" aria-labelledby="profileNotificationsHeading">
-    <div class="profile-section-heading"><span class="settings-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span><h2 class="section-title" id="profileNotificationsHeading">Notifications</h2></div>
-    <div class="settings-row profile-action-row"><div class="settings-content"><div class="settings-name">Notification center</div><div class="settings-desc">View alerts and manage browser notification preferences.</div></div><span class="profile-count" id="profileUnreadCount">0 unread</span><button class="secondary-btn" type="button" data-go="notifications">Open</button></div>
+  <section class="page-panel profile-section" aria-label="App theme">
+    <div class="settings-row theme-setting-row"><div class="settings-content"><div class="settings-name">App theme</div></div><button class="secondary-btn theme-toggle-button" id="themeModeToggle" type="button" aria-label="Switch to dark mode" aria-pressed="false"><span id="themeModeToggleLabel">Switch to dark mode</span></button></div>
   </section>
 
   <section class="page-panel profile-section" aria-labelledby="profileAppHeading">
     <div class="profile-section-heading"><span class="settings-icon"><svg viewBox="0 0 24 24" fill="none"><rect x="5" y="2.8" width="14" height="18.4" rx="2.5" stroke="currentColor" stroke-width="1.7"/><path d="M10 18h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span><h2 class="section-title" id="profileAppHeading">App Settings</h2></div>
     <div class="settings-list profile-settings-list">
-      <div class="settings-row"><div class="settings-content"><div class="settings-name">Application version</div></div><div class="settings-value">v2.5.2</div></div>
-      <div class="settings-row" id="pwaInstallRow" hidden><div class="settings-content"><div class="settings-name">Install CKXchange</div><div class="settings-desc">Add the app to your device for quick access.</div></div><button class="secondary-btn" id="pwaInstallButton" type="button">Install app</button></div>
+      <div class="settings-row"><div class="settings-content"><div class="settings-name">Application version</div></div><div class="settings-value">v2.5.4</div></div>
+      <div class="settings-row" id="pwaInstallRow" hidden><div class="settings-content"><div class="settings-name">Install CKXchange</div></div><button class="secondary-btn" id="pwaInstallButton" type="button">Install app</button></div>
     </div>
   </section>
 
@@ -1143,5 +1131,5 @@
 <div class="receipt-actions"><button class="primary-btn full" id="downloadReceipt"><svg fill="none" viewbox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg>Download receipt (PNG image)</button><button class="secondary-btn full" id="receiptDone">Done</button></div>
 </section>
 </div>
-<script defer="True" src="/app.js?v=2.5.2"></script></body>
+<script defer="True" src="/app.js?v=2.5.4"></script></body>
 </html>

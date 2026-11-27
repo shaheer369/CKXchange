@@ -11,10 +11,8 @@
     if (themeColor) themeColor.setAttribute('content', selected === 'dark' ? '#090b13' : '#f6f2ff');
     const toggle = $('themeModeToggle');
     const label = $('themeModeToggleLabel');
-    const description = $('themeModeDescription');
     const next = selected === 'light' ? 'dark' : 'light';
     if (label) label.textContent = `Switch to ${next} mode`;
-    if (description) description.textContent = `${selected === 'light' ? 'Light' : 'Dark'} mode is enabled. You can switch anytime.`;
     if (toggle) {
       toggle.setAttribute('aria-label', `Switch to ${next} mode`);
       toggle.setAttribute('aria-pressed', String(selected === 'dark'));
@@ -472,8 +470,6 @@
     if (navBadge) { navBadge.hidden = count < 1; navBadge.textContent = count > 99 ? '99+' : String(count); }
     const unreadLabel = $('notificationUnreadLabel');
     if (unreadLabel) unreadLabel.textContent = `${count} unread`;
-    const profileUnread = $('profileUnreadCount');
-    if (profileUnread) profileUnread.textContent = `${count} unread`;
     const list = $('notificationList');
     if (list) {
       if (state.notificationPrefs?.inAppEnabled === false) list.innerHTML = '<div class="notification-empty">In-app notification history is disabled. Turn it on above to view saved notifications.</div>';
@@ -488,22 +484,47 @@
     if (!state.user || notificationLoadPending) return;
     notificationLoadPending = true;
     try {
-      const prefs = await request('/api/notifications/preferences');
-      const result = await request('/api/notifications');
-      state.notificationPrefs = { ...prefs, inAppEnabled: result.inAppEnabled !== false && prefs.inAppEnabled !== false };
-      state.notifications = result.notifications || [];
-      state.unreadNotifications = Number(result.unreadCount || 0);
+      const [prefsResult, notificationsResult] = await Promise.allSettled([
+        request('/api/notifications/preferences'),
+        request('/api/notifications')
+      ]);
+      if (notificationsResult.status === 'rejected') throw notificationsResult.reason;
+      const result = notificationsResult.value;
+      const prefs = prefsResult.status === 'fulfilled' ? prefsResult.value : (state.notificationPrefs || {});
+      state.notificationPrefs = { ...state.notificationPrefs, ...prefs, inAppEnabled: result.inAppEnabled !== false && prefs.inAppEnabled !== false };
+      state.notifications = Array.isArray(result.notifications) ? result.notifications : [];
+      state.unreadNotifications = Number.isFinite(Number(result.unreadCount)) ? Number(result.unreadCount) : 0;
       renderNotifications();
+      if (prefsResult.status === 'rejected' && !quiet) toast('Notification history loaded, but notification settings could not be refreshed.', 'error');
     } catch (error) {
       if (!quiet) toast(error.message || 'Could not load notifications.', 'error');
       throw error;
     } finally { notificationLoadPending = false; }
   }
   function urlBase64ToUint8Array(value) {
-    const padding = '='.repeat((4 - value.length % 4) % 4);
-    const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const text = String(value || '').trim();
+    const padding = '='.repeat((4 - text.length % 4) % 4);
+    const base64 = (text + padding).replace(/-/g, '+').replace(/_/g, '/');
     const raw = atob(base64);
     return Uint8Array.from(raw, character => character.charCodeAt(0));
+  }
+  function samePushApplicationServerKey(subscription, expectedKey) {
+    try {
+      const current = subscription?.options?.applicationServerKey;
+      if (!current) return false;
+      const bytes = new Uint8Array(current);
+      return bytes.length === expectedKey.length && bytes.every((value, index) => value === expectedKey[index]);
+    } catch (_) { return false; }
+  }
+  function pushRegistrationError(error) {
+    const message = String(error?.message || error || '');
+    if (/push service error/i.test(message) || error?.name === 'AbortError') {
+      return 'Your browser could not reach its push notification service. Check your internet connection and make sure VPN, firewall, private DNS, or an ad blocker is not blocking browser push services, then try again. CKXchange in-app notifications remain available.';
+    }
+    if (error?.name === 'InvalidStateError') {
+      return 'This browser has an outdated push subscription. Use Disable browser push, then enable it again.';
+    }
+    return message || 'Could not register browser push notifications. In-app notifications remain available.';
   }
   async function togglePushNotifications() {
     if (!state.user) return;
@@ -519,18 +540,57 @@
         await loadNotifications({ quiet: true });
         return;
       }
-      if (!pwaRegistration && 'serviceWorker' in navigator) pwaRegistration = await navigator.serviceWorker.register('/service-worker.js', { scope: '/' });
-      const keyInfo = await request('/api/notifications/push-public-key');
-      if (!keyInfo.configured || !keyInfo.publicKey) throw new Error('Browser push is not configured on the server yet. Set the VAPID environment variables first.');
-      if (!('Notification' in window) || !pwaRegistration?.pushManager) throw new Error('This browser does not support push notifications.');
-      const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+      if (!window.isSecureContext) throw new Error('Browser push requires a secure HTTPS connection. Open CKXchange using its HTTPS address.');
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) throw new Error('This browser does not support Web Push. In-app notification history is still available.');
+
+      // Request permission synchronously from the button gesture, before network awaits.
+      const permissionRequest = Notification.permission === 'granted'
+        ? Promise.resolve('granted')
+        : Notification.requestPermission();
+      const permission = await permissionRequest;
       if (permission !== 'granted') throw new Error('Browser notification permission was not granted. You can still use in-app notifications.');
+
+      const keyInfo = await request('/api/notifications/push-public-key');
+      if (!keyInfo.configured || !keyInfo.publicKey) throw new Error('Browser push is not configured on the server. Confirm VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and VAPID_SUBJECT are set in the Production environment, then redeploy.');
+      const applicationServerKey = urlBase64ToUint8Array(keyInfo.publicKey);
+      if (applicationServerKey.length !== 65 || applicationServerKey[0] !== 4) throw new Error('The server returned an invalid VAPID public key. Check the Production VAPID key pair.');
+
+      pwaRegistration = await navigator.serviceWorker.register('/service-worker.js', { scope: '/' });
+      await pwaRegistration.update().catch(() => {});
+      pwaRegistration = await navigator.serviceWorker.ready;
+      if (!pwaRegistration?.pushManager || !pwaRegistration.active) throw new Error('The CKXchange service worker is not active yet. Refresh the page and try again.');
+
       let subscription = await pwaRegistration.pushManager.getSubscription();
-      if (!subscription) subscription = await pwaRegistration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(keyInfo.publicKey) });
+      if (subscription && !samePushApplicationServerKey(subscription, applicationServerKey)) {
+        const oldEndpoint = subscription.endpoint;
+        await subscription.unsubscribe().catch(() => false);
+        await request('/api/notifications/unsubscribe-device', { method: 'POST', body: { endpoint: oldEndpoint } }).catch(error => {
+          console.warn('CKXchange could not remove an outdated push subscription from the account:', error?.message || error);
+        });
+        subscription = null;
+      }
+      if (!subscription) {
+        try {
+          subscription = await pwaRegistration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+        } catch (firstError) {
+          // Recover once from a stale service-worker registration or transient push-provider failure.
+          if (firstError?.name !== 'AbortError' && !/push service error/i.test(String(firstError?.message || ''))) throw firstError;
+          pwaRegistration = await navigator.serviceWorker.register('/service-worker.js', { scope: '/' });
+          await pwaRegistration.update().catch(() => {});
+          pwaRegistration = await navigator.serviceWorker.ready;
+          subscription = await pwaRegistration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+        }
+      }
       await request('/api/notifications/subscribe', { method: 'POST', body: { subscription: subscription.toJSON() } });
       toast('Browser push notifications enabled.');
       await loadNotifications({ quiet: true });
-    } catch (error) { toast(error.message || 'Could not update push notification settings.', 'error'); }
+    } catch (error) {
+      console.warn('CKXchange browser push registration failed:', error?.name || 'Error', error?.message || error);
+      const message = pushRegistrationError(error);
+      const status = $('notificationPushStatus');
+      if (status) status.textContent = message;
+      toast(message, 'error');
+    }
   }
   async function openNotification(item) {
     try {
@@ -572,7 +632,7 @@
     $('authTitle').textContent = setupRequired ? 'Secure administrator account' : 'Verify administrator identity';
     $('authCopy').textContent = setupRequired
       ? 'Administrator access requires an authenticator app. Set it up once to protect all future admin sessions.'
-      : 'Enter the current six-digit code from your registered authenticator app. Verification expires after 12 hours.';
+      : 'Enter the current six-digit code from your registered authenticator app. Verification lasts for 10 days.';
     if ($('authTabs')) $('authTabs').hidden = true;
     ['authNameField','authConfirmField','authEmailField','authPasswordField'].forEach(id => { if ($(id)) $(id).hidden = true; });
     if ($('authSubmit')) $('authSubmit').hidden = true;
@@ -860,7 +920,7 @@
   }
   function renderAll() { renderBanks(); renderTransactions(); updateSendEstimate(); updateDepositEstimate(); }
   function refreshSendPage() { renderBanks(); updateSendEstimate(); }
-  const MAX_PAYOUT_INR = 100_000;
+  const MAX_PAYOUT_INR = 200_000;
   function maxPayoutAmountInr() {
     const availableMicro = Math.max(0, Math.round((Number(state.balance) || 0) * 1_000_000));
     if (!Number.isFinite(state.rate) || state.rate <= 0 || availableMicro <= 0) return 0;
@@ -1657,7 +1717,7 @@
     const amountInr = Number($('sendAmount').value);
     if (!bankId) { toast('Choose a saved bank account first.', 'error'); return; }
     if (!Number.isFinite(amountInr) || amountInr < 1000) { toast('Minimum withdrawal is ₹1,000.', 'error'); return; }
-    if (amountInr > MAX_PAYOUT_INR) { toast('Maximum payout per request is ₹100,000.', 'error'); return; }
+    if (amountInr > MAX_PAYOUT_INR) { toast('Maximum payout per request is ₹200,000.', 'error'); return; }
     if (amountInr > state.balance * state.rate + 1e-7) { toast('Insufficient available USDT balance for this payout.', 'error'); return; }
     openPayoutReview(bankId, amountInr);
   });

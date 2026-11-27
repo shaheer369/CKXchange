@@ -1,3 +1,21 @@
+# CKXchange v2.5.4
+
+## Payout, sessions, profile, and notifications
+- Increased the maximum INR payout request from ₹100,000 to ₹200,000 across the server, browser validation, MAX button calculation, amount hints, and unit tests. The ₹1,000 minimum is unchanged.
+- Matched the administrator MFA verification window to the ten-day rolling session inactivity period; valid admin activity refreshes the MFA timestamp. User and administrator login sessions continue to use MongoDB-backed rolling ten-day cookies/store TTL.
+- Removed the Notifications shortcut from Profile & Settings; notifications remain accessible from the top-right bell. Removed helper descriptions from Profile & Settings option rows.
+- Made notification history loading independent from notification-preference loading, so a preference request failure does not hide the inbox.
+- Made pending Web Push retries best-effort so a push provider/outbox failure cannot block in-app notification history.
+- Added owner-scoped Web Push delivery for approved-deposit notifications, which were previously stored in-app but skipped by the push dispatcher.
+- Push enrollment now waits for the service worker to become ready before using its PushManager.
+- Bumped frontend asset URLs and service-worker cache to v2.5.4.
+
+## Checks
+- Expanded payout-boundary tests for ₹200,000 and ₹200,000.01.
+- Added static checks for ten-day admin MFA, notification push isolation, and removal of the Profile & Settings notification shortcut.
+
+---
+
 # CKXchange v2.5.2
 
 ## Theme-aware mobile navigation

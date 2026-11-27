@@ -25,10 +25,9 @@ const APP_ORIGIN = String(process.env.APP_ORIGIN || '').trim().replace(/\/+$/, '
 const RATE_DEFAULT = Number(process.env.INR_PER_USDT || 106);
 const MIN_DEPOSIT_USDT = 10;
 const MAX_DEPOSIT_CREDIT_MICRO = 10_000_000_000_000;
-const ADMIN_MFA_SESSION_MS = 12 * 60 * 60 * 1000;
 const MAX_SAFE_MONEY_MICRO = Number.MAX_SAFE_INTEGER;
 const MIN_PAYOUT_INR = 1000;
-const MAX_PAYOUT_INR = 100_000;
+const MAX_PAYOUT_INR = 200_000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 const MONGODB_URI = String(process.env.MONGODB_URI || '').trim();
 const DB_NAME = String(process.env.MONGODB_DB || 'ckxchange').trim();
@@ -113,6 +112,7 @@ app.use(async (req, res, next) => {
 // MongoDB Atlas (replica set) is recommended because payouts and deposit approvals use transactions.
 const SESSION_TTL_SECONDS = 10 * 24 * 60 * 60;
 const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
+const ADMIN_MFA_SESSION_MS = SESSION_TTL_MS;
 function installSessionMiddleware(clientPromise) {
   app.use(session({
     name: 'ckx.sid',
@@ -207,6 +207,9 @@ async function requireAuth(req, res, next) {
       return apiError(res, 401, 'Your account is unavailable. Please contact support.');
     }
     req.user = user;
+    // Keep admin MFA aligned with the rolling login-session inactivity window.
+    // The timestamp is refreshed only while the existing verified MFA session is valid.
+    if (user.role === 'admin' && isAdminMfaVerified(req)) req.session.adminMfaVerifiedAt = Date.now();
     if (user.status === 'blocked') {
       const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
       const permitted = requestPath === '/api/auth/me' || (requestPath === '/api/auth/logout' && req.method === 'POST');
@@ -466,7 +469,7 @@ async function deliverPushOutbox(notificationIds) {
       const activeAdmin = await db.collection('users').findOne({ _id: outbox.recipient_id, role: 'admin', status: 'active' }, { projection: { _id: 1, role: 1 } });
       if (!activeAdmin || (outbox.recipient_role && outbox.recipient_role !== 'admin')) { await finalize('skipped'); continue; }
       requiredRole = 'admin';
-    } else if (eventKey.startsWith('payout-success:')) {
+    } else if (eventKey.startsWith('deposit-approved:') || eventKey.startsWith('payout-success:')) {
       const activeOwner = await db.collection('users').findOne({ _id: outbox.recipient_id, role: { $in: ['user', 'admin'] }, status: 'active' }, { projection: { _id: 1, role: 1 } });
       if (!activeOwner || (outbox.recipient_role && outbox.recipient_role !== activeOwner.role)) { await finalize('skipped'); continue; }
       requiredRole = activeOwner.role;
@@ -856,6 +859,21 @@ app.post('/api/notifications/subscribe', requireAuth, requireAdminMfaIfAdmin, mu
     res.json({ ok: true, message: 'Browser push notifications enabled for this account.' });
   } catch (error) { next(error); }
 });
+app.post('/api/notifications/unsubscribe-device', requireAuth, requireAdminMfaIfAdmin, mutationLimiter, async (req, res, next) => {
+  try {
+    const endpoint = String(req.body?.endpoint || '').trim();
+    if (!endpoint || endpoint.length > 2048 || !allowedPushEndpoint(endpoint)) {
+      return apiError(res, 400, 'The browser push endpoint is invalid or unsupported.');
+    }
+    const endpointKey = crypto.createHash('sha256').update(endpoint).digest('hex');
+    await db.collection('push_subscriptions').deleteOne({ _id: endpointKey, user_id: req.user._id });
+    const remaining = await db.collection('push_subscriptions').countDocuments({ user_id: req.user._id, user_role: req.user.role, active: true });
+    if (!remaining) {
+      await db.collection('notification_preferences').updateOne({ _id: req.user._id }, { $set: { push_enabled: false, updated_at: now() }, $setOnInsert: { in_app_enabled: true } }, { upsert: true });
+    }
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
 app.post('/api/notifications/unsubscribe', requireAuth, requireAdminMfaIfAdmin, mutationLimiter, async (req, res, next) => {
   try {
     await Promise.all([
@@ -867,7 +885,7 @@ app.post('/api/notifications/unsubscribe', requireAuth, requireAdminMfaIfAdmin, 
 });
 app.get('/api/notifications', requireAuth, requireAdminMfaIfAdmin, async (req, res, next) => {
   try {
-    await deliverRecentPendingPushes(req.user._id);
+    await deliverRecentPendingPushes(req.user._id).catch(error => { console.error('[notification-push-retry]', error?.message || error); });
     const preference = await db.collection('notification_preferences').findOne({ _id: req.user._id });
     if (preference?.in_app_enabled === false) return res.json({ notifications: [], unreadCount: 0, inAppEnabled: false });
     const filter = { recipient_id: req.user._id, recipient_role: req.user.role };
@@ -1051,7 +1069,7 @@ app.post('/api/payouts', requireAuth, mutationLimiter, async (req, res, next) =>
   try {
     const amountPaise = parseInrPaise(req.body?.amountInr, MAX_PAYOUT_INR);
     const bankId = String(req.body?.bankId || '');
-    if (!Number.isSafeInteger(amountPaise) || amountPaise < MIN_PAYOUT_INR * 100 || amountPaise > MAX_PAYOUT_INR * 100) return apiError(res, 400, 'Minimum INR withdrawal is ₹1,000 and maximum is ₹100,000 per payout request, with at most 2 decimal places.');
+    if (!Number.isSafeInteger(amountPaise) || amountPaise < MIN_PAYOUT_INR * 100 || amountPaise > MAX_PAYOUT_INR * 100) return apiError(res, 400, 'Minimum INR withdrawal is ₹1,000 and maximum is ₹200,000 per payout request, with at most 2 decimal places.');
     const amountInr = fromPaise(amountPaise);
     const rawIdempotencyKey = String(req.get('Idempotency-Key') || req.body?.idempotencyKey || '').trim();
     if (!rawIdempotencyKey) return apiError(res, 400, 'This app version is missing a secure payout request key. Refresh CKXchange and review your payout again.');

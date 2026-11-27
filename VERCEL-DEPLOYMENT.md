@@ -59,7 +59,7 @@ Open `https://your-project.vercel.app/api/health`. It should return JSON with `o
 
 ## Important
 
-Vercel serves `public/` files from its CDN, so the app's session-aware HTML is now in `views/index.html` and is included in the serverless function via `vercel.json`. Keep frontend assets in `public/`. `server.js` exports the Express app for Vercel and still runs normally with `npm start` locally. Rate-limit buckets and sessions are stored in MongoDB instead of process memory. Admin API access and admin notifications require TOTP authenticator MFA; verification lasts 12 hours.
+Vercel serves `public/` files from its CDN, so the app's session-aware HTML is now in `views/index.html` and is included in the serverless function via `vercel.json`. Keep frontend assets in `public/`. `server.js` exports the Express app for Vercel and still runs normally with `npm start` locally. Rate-limit buckets and sessions are stored in MongoDB instead of process memory. Admin API access and admin notifications require TOTP authenticator MFA; verification lasts up to 10 days without activity.
 
 This app still performs **manual** deposit verification and payout completion. It does not independently verify blockchain confirmations or initiate real bank transfers. Do not accept real customer funds until appropriate provider integrations, security testing, reconciliation, monitoring, and legal/compliance review are completed.
 
