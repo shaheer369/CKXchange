@@ -10,6 +10,11 @@
 - Push enrollment now waits for the service worker to become ready before using its PushManager.
 - Bumped frontend asset URLs and service-worker cache to v2.5.4.
 
+## Sign-in / sign-up and Send INR UI fixes
+- Added a show/hide (eye) button to the Password field on Sign in and to the Password and Confirm password fields on Create account. It is keyboard-accessible (aria-pressed / aria-label), keeps the caret and focus, works in light and dark themes, and always returns to hidden when the form is reset, the tab is switched, or the sign-in screen is shown again.
+- Removed the informational notices from the Sign in ("Test environment: ...") and Create account ("Use a strong password. ...") screens. The alert box is now used only for errors and takes no space while empty.
+- Fixed a duplicated rupee symbol (₹₹) in the Send INR per-request limit hint; the amount formatter already includes the symbol.
+
 ## Checks
 - Expanded payout-boundary tests for ₹200,000 and ₹200,000.01.
 - Added static checks for ten-day admin MFA, notification push isolation, and removal of the Profile & Settings notification shortcut.

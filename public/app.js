@@ -274,6 +274,8 @@
     ['authEmailField','authPasswordField'].forEach(id => { if ($(id)) $(id).hidden = false; });
     if ($('authSubmit')) $('authSubmit').hidden = false;
     if ($('authAlert')) $('authAlert').hidden = false;
+    clearAuthAlert();
+    hidePasswordFields();
     const appShell = document.querySelector('.app-shell'); if (appShell) appShell.hidden = false;
     const mobileNav = document.querySelector('.mobile-bottom'); if (mobileNav) mobileNav.hidden = false;
     const blockedScreen = $('blockedAccountScreen'); if (blockedScreen) blockedScreen.hidden = true;
@@ -330,10 +332,49 @@
     $('authPassword').autocomplete = authMode === 'register' ? 'new-password' : 'current-password';
     if (!document.body.classList.contains('auth-restoring')) $('authTitle').textContent = authMode === 'register' ? 'Create your account' : 'Sign in to CKXchange';
     $('authSubmit').textContent = authMode === 'register' ? 'Create account' : 'Sign in';
-    $('authAlert').style.color = '#f0d49a';
-    $('authAlert').textContent = authMode === 'register'
-      ? 'Use a strong password. Registration creates a standard user account; admin rights are granted separately by the server operator.'
-      : 'Test environment: deposits require manual verification and payouts require bank confirmation.';
+    clearAuthAlert();
+    hidePasswordFields();
+  }
+  // The alert box is now used only for errors; it stays empty (and takes no space) otherwise.
+  function clearAuthAlert() {
+    const alertBox = $('authAlert');
+    if (!alertBox) return;
+    alertBox.textContent = '';
+    alertBox.style.color = '';
+  }
+  // --- 1) Show / hide password (sign in + create account) ---
+  function setPasswordVisibility(button, visible) {
+    const input = $(button.dataset.passwordToggle);
+    if (!input) return;
+    const label = visible ? 'Hide password' : 'Show password';
+    input.type = visible ? 'text' : 'password';
+    button.setAttribute('aria-pressed', visible ? 'true' : 'false');
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  }
+  function hidePasswordFields() {
+    document.querySelectorAll('[data-password-toggle]').forEach(button => setPasswordVisibility(button, false));
+  }
+  function initPasswordToggles() {
+    document.querySelectorAll('[data-password-toggle]').forEach(button => {
+      const input = $(button.dataset.passwordToggle);
+      if (!input) return;
+      // Keep the caret in the input (and the mobile keyboard open) when the eye is tapped.
+      button.addEventListener('mousedown', event => event.preventDefault());
+      button.addEventListener('click', () => {
+        const wasFocused = document.activeElement === input;
+        const start = input.selectionStart;
+        const end = input.selectionEnd;
+        setPasswordVisibility(button, input.type === 'password');
+        if (wasFocused) {
+          input.focus({ preventScroll: true });
+          try { input.setSelectionRange(start, end); } catch (_) { /* some browsers reject this for certain input types */ }
+        }
+      });
+    });
+    // form.reset() (after sign-in / sign-up) must never leave a password field in plain text.
+    const authForm = $('authForm');
+    if (authForm) authForm.addEventListener('reset', hidePasswordFields);
   }
   function startPolling() {
     if (pollHandle) clearInterval(pollHandle);
@@ -933,7 +974,7 @@
   function updateSendEstimate() {
     const raw = $('sendAmount').value.trim(); const amount = Number(raw); const available = Math.max(0, state.balance * state.rate);
     const status = $('sendAmountStatus'); const remaining = $('sendRemainingInr');
-    if (!raw || !Number.isFinite(amount) || amount <= 0) { remaining.textContent='—'; status.className='lookup-status'; status.textContent=`Minimum withdrawal is ₹1,000; maximum is ₹${money(MAX_PAYOUT_INR)} per request. Available payout value: ${money(available)}.`; return; }
+    if (!raw || !Number.isFinite(amount) || amount <= 0) { remaining.textContent='—'; status.className='lookup-status'; status.textContent=`Minimum withdrawal is ₹1,000; maximum is ${money(MAX_PAYOUT_INR)} per request. Available payout value: ${money(available)}.`; return; }
     if (amount < 1000) { remaining.textContent=money(Math.max(0, available - amount)); status.className='lookup-status error'; status.textContent='Minimum withdrawal is ₹1,000.'; return; }
     if (amount > MAX_PAYOUT_INR) { remaining.textContent='Over per-request limit'; status.className='lookup-status error'; status.textContent=`Maximum payout per request is ${money(MAX_PAYOUT_INR)}.`; return; }
     if (amount > available + 1e-7) { remaining.textContent='Insufficient balance'; status.className='lookup-status error'; status.textContent=`This exceeds your available payout value of ${money(available)}.`; return; }
@@ -1782,6 +1823,7 @@
   applyTheme(document.documentElement.dataset.theme || 'light', false);
 
   // Customer support username is public configuration; wallet and account data remain server-side.
+  initPasswordToggles();
   setAuthMode('login');
   updateDepositEstimate();
   initializePwa();

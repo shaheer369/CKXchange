@@ -170,6 +170,15 @@
     .field input.invalid { border-color: rgba(255,119,146,.7); }
     .field .input-with-icon { padding-right: 42px; }
     .input-suffix { position: absolute; right: 13px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 11px; font-weight: 700; }
+    .field .input-with-icon.password-input { padding-right: 50px; }
+    .password-input::-ms-reveal, .password-input::-ms-clear { display: none; }
+    .password-toggle { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--muted); transition: color .18s, background .18s; -webkit-tap-highlight-color: transparent; }
+    .password-toggle:hover { color: var(--text); background: rgba(139,92,246,.14); }
+    .password-toggle:focus-visible { outline-offset: 0; }
+    .password-toggle svg { display: block; width: 18px; height: 18px; }
+    .password-toggle .icon-eye-off { display: none; }
+    .password-toggle[aria-pressed="true"] .icon-eye { display: none; }
+    .password-toggle[aria-pressed="true"] .icon-eye-off { display: block; }
     .lookup-status { font-size: 10px; margin-top: 7px; min-height: 14px; color: var(--muted); }
     .lookup-status.success { color: var(--green); }
     .lookup-status.error { color: var(--red); }
@@ -373,6 +382,7 @@
     .auth-title { margin:0; font-size:22px; letter-spacing:-.6px; }
     .auth-copy { color:var(--muted); font-size:11px; line-height:1.55; margin:8px 0 0; }
     .auth-alert { font-size:11px; line-height:1.5; margin:12px 0; color:#f0d49a; }
+    .auth-alert:empty { margin:0; }
     .admin-section { margin-bottom:16px; }
     .admin-table-wrap { overflow-x:auto; max-width:100%; }
     .admin-table { min-width:750px; width:100%; }
@@ -823,9 +833,9 @@
 <form id="authForm">
 <div class="field" hidden="" id="authNameField"><label for="authName">Full name</label><input autocomplete="name" id="authName" maxlength="80" placeholder="YOUR FULL NAME" type="text"/></div>
 <div class="field" id="authEmailField"><label for="authEmail">Email address</label><input autocomplete="email" id="authEmail" maxlength="254" placeholder="you@example.com" required="" type="email"/></div>
-<div class="field" id="authPasswordField"><label for="authPassword">Password</label><input autocomplete="current-password" id="authPassword" maxlength="128" minlength="10" placeholder="At least 10 characters" required="" type="password"/></div>
-<div class="field" hidden="" id="authConfirmField"><label for="authConfirm">Confirm password</label><input autocomplete="new-password" id="authConfirm" maxlength="128" minlength="10" placeholder="Repeat password" type="password"/></div>
-<div aria-live="polite" class="auth-alert" id="authAlert">Test environment: deposits require manual verification and payouts require bank confirmation.</div>
+<div class="field" id="authPasswordField"><label for="authPassword">Password</label><div class="input-wrap"><input autocomplete="current-password" class="input-with-icon password-input" id="authPassword" maxlength="128" minlength="10" placeholder="At least 10 characters" required="" type="password"/><button aria-label="Show password" aria-pressed="false" class="password-toggle" data-password-toggle="authPassword" title="Show password" type="button"><svg aria-hidden="true" class="icon-eye" fill="none" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></circle></svg><svg aria-hidden="true" class="icon-eye-off" fill="none" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path><path d="m2 2 20 20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg></button></div></div>
+<div class="field" hidden="" id="authConfirmField"><label for="authConfirm">Confirm password</label><div class="input-wrap"><input autocomplete="new-password" class="input-with-icon password-input" id="authConfirm" maxlength="128" minlength="10" placeholder="Repeat password" type="password"/><button aria-label="Show password" aria-pressed="false" class="password-toggle" data-password-toggle="authConfirm" title="Show password" type="button"><svg aria-hidden="true" class="icon-eye" fill="none" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></circle></svg><svg aria-hidden="true" class="icon-eye-off" fill="none" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path><path d="m2 2 20 20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"></path></svg></button></div></div>
+<div aria-live="polite" class="auth-alert" id="authAlert"></div>
 <button class="primary-btn full" id="authSubmit" type="submit">Sign in</button>
 <div id="adminMfaPanel" hidden>
   <div class="auth-alert" id="adminMfaInstruction" aria-live="polite">Administrator authenticator verification is required.</div>
